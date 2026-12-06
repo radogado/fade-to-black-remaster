@@ -154,7 +154,8 @@ jobs:
         run: |
           ls -la release-assets/
           gh release create "$TAG" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
             --title "Fade to Black Remaster $TAG" \
             --generate-notes \
             --latest || \
-          gh release upload "$TAG" release-assets/* --clobber
+          gh release upload "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
