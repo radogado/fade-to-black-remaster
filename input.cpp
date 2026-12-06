@@ -396,8 +396,8 @@ void Game::updateGameInput() {
 				inp.backStepKey = (my < 0.0f);
 				inp.shiftKey = false;
 			}
-		} else {
-			// In exploration: 360-degree camera-relative movement with smooth, phase-locked turning
+		} else if (_varsTable[9] != 2 && _varsTable[9] != 3) {
+			// In exploration (excluding ledge climbs/hangs): 360-degree camera-relative movement
 			if (mag > 0.15f) {
 				const float camYaw = _modernCamInit ? _modernCamYaw : (float)(_yRotObserver & 1023);
 				const float camRad = camYaw * (2.0f * 3.14159265f / 1024.0f);

@@ -270,6 +270,7 @@ struct GameObject {
 	bool renderInterpValid;
 	const uint8_t *prevVerticesData;
 	const uint8_t *prevPolygonsData;
+	int16_t prevPolyKey;
 	int prevVerticesCount;
 	CollisionSlot *colSlot;
 };

@@ -630,6 +630,7 @@ bool Game::loadGameState(int num) {
 			_objectKeysTable[i]->renderInterpValid = false;
 			_objectKeysTable[i]->prevVerticesData = 0;
 			_objectKeysTable[i]->prevPolygonsData = 0;
+			_objectKeysTable[i]->prevPolyKey = 0;
 			_objectKeysTable[i]->prevVerticesCount = 0;
 		}
 	}

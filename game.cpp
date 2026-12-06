@@ -357,6 +357,7 @@ void Game::gotoEndScriptAnim(int fl) {
 		o->xPos = o->xPosPrev;
 		o->yPos = o->yPosPrev;
 		o->zPos = o->zPosPrev;
+		syncObjectWorldPosFromAnim(o, true);
 	}
 }
 
@@ -1863,7 +1864,8 @@ int Game::executeObjectScript(GameObject *o) {
 		if (READ_LE_UINT16(o->anim.aniheadData + 2) & inputMask) {
 			runScript = 1;
 		}
-		if (o->specialData[1][21] == 2 && o->objKey == _varsTable[kVarPlayerObject]) {
+		if (o->specialData[1][21] == 2 && o->objKey == _varsTable[kVarPlayerObject] &&
+			!(_modernControls && o == _objectsPtrTable[kObjPtrConrad] && _level != 12)) {
 			if (READ_LE_UINT16(o->anim.aniheadData + 4) != 0) {
 				const int rotationStep = 16 + _varsTable[26] / 2;
 				int objectRy = 0;
@@ -3025,6 +3027,7 @@ bool Game::addSceneObjectToList(int xPos, int yPos, int zPos, GameObject *o) {
 	assert(p_anifram != 0);
 	o->anim.aniframData = p_anifram;
 	debug(kDebug_GAME, "Game::addSceneObjectToList o %p key %d tree %d", o, key, p_anifram[2]);
+	int16_t meshPolyKey = 0;
 	if (p_anifram[2] == 9) {
 		uint8_t *p_poly3d;
 		uint8_t *p_form3d = initMesh(kResType_F3D, READ_LE_UINT16(p_anifram), &so->verticesData, &so->polygonsData, o, &p_poly3d, &o->specialData[1][20]);
@@ -3032,6 +3035,7 @@ bool Game::addSceneObjectToList(int xPos, int yPos, int zPos, GameObject *o) {
 			warning("Game::addSceneObjectToList() failed loading mesh for '%s'", o->name);
 			return false;
 		}
+		meshPolyKey = READ_LE_UINT16(p_form3d + 16);
 		so->verticesCount = READ_LE_UINT16(p_form3d + 18);
 		assert(so->verticesCount != 0);
 		so->xmin = READ_LE_UINT32(p_form3d);
@@ -3103,13 +3107,16 @@ bool Game::addSceneObjectToList(int xPos, int yPos, int zPos, GameObject *o) {
 		&& ABS(trueZ - o->trueZPrev) < (16 << 15);
 
 	// Check vertex morph compatibility in true-root centered space (V + localShift).
-	// Because localShift is also interpolated in lockstep with V, vertices morph cleanly
-	// across run-cycle frames even when Delphine shifts the keyframe origin!
+	// Compare base topology key (meshPolyKey) instead of color-animated polygonsData so
+	// morphing stays silky smooth during shield shimmer & hit flashes; skip morph across
+	// abrupt >45-degree yaw flips (e.g. p_anifram[3] 90/180 pivots).
 	bool wholeMeshMorphOk = false;
+	const int yawStepDiff = ABS(getAngleDiff(so->pitch, o->pitchRenderPrev));
 	if (rootSmallDelta && so->verticesCount > 0
+		&& yawStepDiff <= 128
 		&& o->prevVerticesData != 0
 		&& o->prevVerticesCount == so->verticesCount
-		&& o->prevPolygonsData == so->polygonsData) {
+		&& o->prevPolyKey == meshPolyKey) {
 		wholeMeshMorphOk = true;
 		float sumDx = 0.0f, sumDy = 0.0f, sumDz = 0.0f;
 		for (int vi = 0; vi < so->verticesCount; ++vi) {
@@ -3118,7 +3125,7 @@ bool Game::addSceneObjectToList(int xPos, int yPos, int zPos, GameObject *o) {
 			const float dx = ((float)currV.x + lx) - ((float)prevV.x + o->localShiftPrevX);
 			const float dy = ((float)currV.y + ly) - ((float)prevV.y + o->localShiftPrevY);
 			const float dz = ((float)currV.z + lz) - ((float)prevV.z + o->localShiftPrevZ);
-			if (fabsf(dx) > 40.0f || fabsf(dy) > 40.0f || fabsf(dz) > 40.0f) {
+			if (fabsf(dx) > 64.0f || fabsf(dy) > 64.0f || fabsf(dz) > 64.0f) {
 				wholeMeshMorphOk = false;
 				break;
 			}
@@ -3128,7 +3135,7 @@ bool Game::addSceneObjectToList(int xPos, int yPos, int zPos, GameObject *o) {
 		}
 		if (wholeMeshMorphOk) {
 			const float invN = 1.0f / (float)so->verticesCount;
-			if (fabsf(sumDx * invN) > 14.0f || fabsf(sumDy * invN) > 14.0f || fabsf(sumDz * invN) > 14.0f) {
+			if (fabsf(sumDx * invN) > 24.0f || fabsf(sumDy * invN) > 24.0f || fabsf(sumDz * invN) > 24.0f) {
 				wholeMeshMorphOk = false;
 			}
 		}
@@ -3173,10 +3180,12 @@ bool Game::addSceneObjectToList(int xPos, int yPos, int zPos, GameObject *o) {
 	if (so->verticesCount > 0) {
 		o->prevVerticesData = so->verticesData;
 		o->prevPolygonsData = so->polygonsData;
+		o->prevPolyKey = meshPolyKey;
 		o->prevVerticesCount = so->verticesCount;
 	} else {
 		o->prevVerticesData = 0;
 		o->prevPolygonsData = 0;
+		o->prevPolyKey = 0;
 		o->prevVerticesCount = 0;
 	}
 
@@ -3252,6 +3261,9 @@ void Game::buildSceneObjectsList() {
 	}
 	if (!cameraInList) {
 		GameObject *o = getObjectByKey(_cameraViewKey);
+		if (o == _objectsPtrTable[kObjPtrConrad]) {
+			syncObjectWorldPosFromAnim(o, false);
+		}
 		addSceneObjectToList(o->xPosWorld, o->yPosWorld, o->zPosWorld, o);
 	}
 }
