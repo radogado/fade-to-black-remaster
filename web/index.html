@@ -615,6 +615,16 @@ btnControls.onclick = () => {
   const modern = Module.ccall('f2b_toggle_modern_controls', 'number', [], []);
   btnControls.textContent = modern ? 'Controls: Modern (F3)' : 'Controls: Classic (F3)';
 };
+window.addEventListener('keyup', (e) => {
+  if (gameStarted && (e.key === 'F3' || e.key === 'F10' || e.key === 'Escape')) {
+    setTimeout(() => {
+      try {
+        const modern = Module.ccall('f2b_is_modern_controls', 'number', [], []);
+        btnControls.textContent = modern ? 'Controls: Modern (F3)' : 'Controls: Classic (F3)';
+      } catch (_) {}
+    }, 60);
+  }
+});
 btnFog.onclick = () => Module.ccall('f2b_toggle_fog', null, [], []);
 btnLight.onclick = () => Module.ccall('f2b_toggle_lighting', null, [], []);
 btnFullscreen.onclick = () => {

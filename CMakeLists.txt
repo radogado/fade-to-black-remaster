@@ -100,7 +100,7 @@ if(EMSCRIPTEN)
 		-sINITIAL_MEMORY=67108864
 		-sFORCE_FILESYSTEM=1
 		-lidbfs.js
-		"-sEXPORTED_FUNCTIONS=['_main','_f2b_start_browser','_f2b_notify_resize','_f2b_toggle_fog','_f2b_toggle_lighting','_f2b_toggle_modern_controls','_f2b_toggle_options']"
+		"-sEXPORTED_FUNCTIONS=['_main','_f2b_start_browser','_f2b_notify_resize','_f2b_toggle_fog','_f2b_toggle_lighting','_f2b_toggle_modern_controls','_f2b_is_modern_controls','_f2b_toggle_options']"
 		"-sEXPORTED_RUNTIME_METHODS=['ccall','cwrap','FS','IDBFS']"
 	)
 

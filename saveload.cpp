@@ -617,6 +617,19 @@ bool Game::loadGameState(int num) {
 		initLevel();
 	}
 	persistGameState<kModeLoad>(fp, *this);
+	// Reset interpolation & modern camera state so Quick Load / Auto-Save snaps cleanly with zero ghosting
+	_modernCamInit = false;
+	_camCut = true;
+	_sceneReady = false;
+	_pendingModernPitch = -1;
+	for (int i = 0; i < kObjectKeysTableSize; ++i) {
+		if (_objectKeysTable[i]) {
+			_objectKeysTable[i]->renderInterpValid = false;
+			_objectKeysTable[i]->prevVerticesData = 0;
+			_objectKeysTable[i]->prevPolygonsData = 0;
+			_objectKeysTable[i]->prevVerticesCount = 0;
+		}
+	}
 	_updatePalette = true;
 	const int16_t musicKey = _snd._musicKey;
 	_snd._musicKey = -1;

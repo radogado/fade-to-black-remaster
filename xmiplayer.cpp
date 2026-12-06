@@ -3,6 +3,7 @@
  * Works identically on Windows, Linux, macOS, and Emscripten (WebAssembly/WebAudio)
  */
 
+#include <SDL.h>
 #include <math.h>
 #include <string>
 #include <vector>
@@ -267,6 +268,13 @@ struct XmiPlayer_TinySoundFont : XmiPlayer {
 		if (g_fileSavePath) {
 			candidates.push_back(std::string(g_fileSavePath) + "/soundfont.sf2");
 		}
+#ifndef __EMSCRIPTEN__
+		if (char *base = SDL_GetBasePath()) {
+			candidates.push_back(std::string(base) + "soundfont.sf2");
+			candidates.push_back(std::string(base) + "../assets/soundfont.sf2");
+			SDL_free(base);
+		}
+#endif
 		candidates.push_back("soundfont.sf2");
 
 		for (const std::string &path : candidates) {

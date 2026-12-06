@@ -1146,6 +1146,14 @@ int f2b_toggle_modern_controls() {
 }
 
 EMSCRIPTEN_KEEPALIVE
+int f2b_is_modern_controls() {
+	if (gApp.running && gApp.stub) {
+		return gApp.stub->isModernControlsEnabled() ? 1 : 0;
+	}
+	return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void f2b_toggle_options() {
 	if (gApp.running) {
 		gApp.overlay.toggleMenu();

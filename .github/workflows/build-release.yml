@@ -40,17 +40,17 @@ jobs:
         run: |
           cmake -S . -B build-win
           cmake --build build-win --config Release --parallel
-          Copy-Item assets/soundfont.sf2 build-win/Release/soundfont.sf2 -Force
+          New-Item -ItemType Directory -Force dist-win | Out-Null
+          Copy-Item build-win/Release/f2b-remaster.exe dist-win/ -Force
+          Copy-Item controls.cfg dist-win/ -Force
+          Copy-Item assets/soundfont.sf2 dist-win/soundfont.sf2 -Force
+          Copy-Item scripts/play-full-game.bat dist-win/ -Force
+          Copy-Item scripts/play-quick-start.bat dist-win/ -Force
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
           name: FadeToBlackRemaster-Windows-x64
-          path: |
-            build-win/Release/f2b-remaster.exe
-            build-win/Release/controls.cfg
-            build-win/Release/soundfont.sf2
-            scripts/play-full-game.bat
-            scripts/play-quick-start.bat
+          path: dist-win/
 
   linux-x64:
     name: Linux x64
@@ -70,15 +70,13 @@ jobs:
         run: |
           cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build-linux --parallel
-          cp assets/soundfont.sf2 build-linux/soundfont.sf2
+          mkdir -p dist-linux
+          cp build-linux/f2b-remaster controls.cfg assets/soundfont.sf2 dist-linux/
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v4
         with:
           name: FadeToBlackRemaster-Linux-x64
-          path: |
-            build-linux/f2b-remaster
-            build-linux/controls.cfg
-            build-linux/soundfont.sf2
+          path: dist-linux/
 
   web-wasm:
     name: WebAssembly (WebGL 2.0)

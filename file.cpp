@@ -359,6 +359,10 @@ File *fileOpen(const char *fileName, int *fileSize, int fileType, bool errorIfNo
 			mode = "wb";
 			break;
 		}
+		if (mode[0] == 'w' && g_fileSavePath && g_fileSavePath[0]) {
+			std::error_code ec;
+			std::filesystem::create_directories(g_fileSavePath, ec);
+		}
 		if (fp && !fp->open(filePath, mode)) {
 			delete fp;
 			fp = 0;

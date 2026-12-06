@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <deque>
+#include <filesystem>
 #include <string>
 #include "file.h"
 #include "game.h"
@@ -813,17 +814,21 @@ struct GameStub_F2B : GameStub {
 		return v;
 	}
 	virtual void loadRemasterConfig() {
-		if (!_render || !_g) return;
-		File *fp = fileOpen("remaster.cfg", 0, kFileType_LOAD, false);
+		if (!_render || !_g || !g_fileSavePath || !g_fileSavePath[0]) return;
+		const std::string cfgPath = std::string(g_fileSavePath) + "/remaster.cfg";
+		FILE *fp = fopen(cfgPath.c_str(), "rb");
 		if (!fp) return;
-		const int sz = fileSize(fp);
+		fseek(fp, 0, SEEK_END);
+		const long sz = ftell(fp);
+		fseek(fp, 0, SEEK_SET);
 		if (sz <= 0 || sz > 16384) {
-			fileClose(fp);
+			fclose(fp);
 			return;
 		}
-		std::string text(sz, '\0');
-		fileRead(fp, &text[0], sz);
-		fileClose(fp);
+		std::string text((size_t)sz, '\0');
+		const size_t readBytes = fread(&text[0], 1, (size_t)sz, fp);
+		fclose(fp);
+		text.resize(readBytes);
 
 		RemasterSettings s;
 		getSettings(&s);
@@ -862,10 +867,14 @@ struct GameStub_F2B : GameStub {
 		if (_fov > 0) {
 			_render->setFovDeg(_fov);
 		}
+		debug(kDebug_INFO, "Loaded settings from '%s'", cfgPath.c_str());
 	}
 	virtual void saveRemasterConfig() {
-		if (!_render || !_g) return;
-		File *fp = fileOpen("remaster.cfg", 0, kFileType_SAVE, false);
+		if (!_render || !_g || !g_fileSavePath || !g_fileSavePath[0]) return;
+		std::error_code ec;
+		std::filesystem::create_directories(g_fileSavePath, ec);
+		const std::string cfgPath = std::string(g_fileSavePath) + "/remaster.cfg";
+		FILE *fp = fopen(cfgPath.c_str(), "wb");
 		if (!fp) return;
 		RemasterSettings s;
 		getSettings(&s);
@@ -911,9 +920,9 @@ struct GameStub_F2B : GameStub {
 			s.autoSaveOnLevel ? 1 : 0
 		);
 		if (len > 0) {
-			fileWrite(fp, buf, len);
+			fwrite(buf, 1, (size_t)len, fp);
 		}
-		fileClose(fp);
+		fclose(fp);
 		_needsBrowserSync = true;
 	}
 	virtual int dumpLevelTextures() {
