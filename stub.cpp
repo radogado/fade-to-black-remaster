@@ -139,6 +139,8 @@ struct GameStub_F2B : GameStub {
 	// Remaster QoL & Settings state
 	float _mouseSensitivity;
 	float _stickSensitivity;
+	bool _gamepadRumble;
+	int _rumbleStrength;
 	bool _autoSaveOnLevel;
 	bool _pendingAutoSave;
 	int _pendingWarpLevel;
@@ -159,6 +161,8 @@ struct GameStub_F2B : GameStub {
 		_fov = 0;
 		_mouseSensitivity = 1.0f;
 		_stickSensitivity = 1.0f;
+		_gamepadRumble = true;
+		_rumbleStrength = 80;
 		_autoSaveOnLevel = true;
 		_pendingAutoSave = false;
 		_pendingWarpLevel = -1;
@@ -728,6 +732,21 @@ struct GameStub_F2B : GameStub {
 	virtual bool shouldVibrate() {
 		return _g->_conradHit == 2;
 	}
+	virtual bool popRumble(float *lowFreq, float *highFreq, int *durationMs) {
+		if (!_g || _g->_rumbleMs <= 0) {
+			return false;
+		}
+		if (lowFreq) *lowFreq = _g->_rumbleLow;
+		if (highFreq) *highFreq = _g->_rumbleHigh;
+		if (durationMs) *durationMs = _g->_rumbleMs;
+		_g->_rumbleLow = 0.0f;
+		_g->_rumbleHigh = 0.0f;
+		_g->_rumbleMs = 0;
+		return true;
+	}
+	virtual const char *getSavePath() {
+		return (g_fileSavePath && g_fileSavePath[0]) ? g_fileSavePath : ".";
+	}
 	virtual void getSettings(RemasterSettings *out) {
 		if (!out || !_render || !_g) return;
 		out->shadingMode = _render->_shadingMode;
@@ -742,8 +761,11 @@ struct GameStub_F2B : GameStub {
 		out->stickSensitivity = _stickSensitivity;
 		out->cameraDistScale = _g->_modernCamDistScale;
 		out->autoReload = (_g->_params.cheats & kCheatAutoReloadGun) != 0;
+		out->autoDrawOnFire = _g->_autoDrawOnFire;
 		out->easyShoot = (_g->_params.cheats & kCheatActivateButtonToShoot) != 0;
 		out->stepInShooting = (_g->_params.cheats & kCheatStepWithUpDownInShooting) != 0;
+		out->gamepadRumble = _gamepadRumble;
+		out->rumbleStrength = _rumbleStrength;
 		out->musicVolume = (_g->_snd._mix._musicVolume * 100 + kDefaultVolume / 2) / kDefaultVolume;
 		out->sfxVolume = (_g->_snd._mix._soundVolume * 100 + kDefaultVolume / 2) / kDefaultVolume;
 		out->voiceVolume = (_g->_snd._mix._voiceVolume * 100 + kDefaultVolume / 2) / kDefaultVolume;
@@ -771,10 +793,13 @@ struct GameStub_F2B : GameStub {
 		_g->_modernCamDistScale = CLIP(in->cameraDistScale, 0.75f, 1.40f);
 		if (in->autoReload) _g->_params.cheats |= kCheatAutoReloadGun;
 		else _g->_params.cheats &= ~kCheatAutoReloadGun;
+		_g->_autoDrawOnFire = in->autoDrawOnFire;
 		if (in->easyShoot) _g->_params.cheats |= kCheatActivateButtonToShoot;
 		else _g->_params.cheats &= ~kCheatActivateButtonToShoot;
 		if (in->stepInShooting) _g->_params.cheats |= kCheatStepWithUpDownInShooting;
 		else _g->_params.cheats &= ~kCheatStepWithUpDownInShooting;
+		_gamepadRumble = in->gamepadRumble;
+		_rumbleStrength = CLIP(in->rumbleStrength, 0, 100);
 		const int mVol = CLIP(in->musicVolume, 0, 100) * kDefaultVolume / 100;
 		const int sVol = CLIP(in->sfxVolume, 0, 100) * kDefaultVolume / 100;
 		const int vVol = CLIP(in->voiceVolume, 0, 100) * kDefaultVolume / 100;
@@ -855,8 +880,11 @@ struct GameStub_F2B : GameStub {
 			else if (k == "stickSensitivity") s.stickSensitivity = (float)atof(v.c_str());
 			else if (k == "cameraDistScale") s.cameraDistScale = (float)atof(v.c_str());
 			else if (k == "autoReload") s.autoReload = atoi(v.c_str()) != 0;
+			else if (k == "autoDrawOnFire") s.autoDrawOnFire = atoi(v.c_str()) != 0;
 			else if (k == "easyShoot") s.easyShoot = atoi(v.c_str()) != 0;
 			else if (k == "stepInShooting") s.stepInShooting = atoi(v.c_str()) != 0;
+			else if (k == "gamepadRumble") s.gamepadRumble = atoi(v.c_str()) != 0;
+			else if (k == "rumbleStrength") s.rumbleStrength = atoi(v.c_str());
 			else if (k == "musicVolume") s.musicVolume = atoi(v.c_str());
 			else if (k == "sfxVolume") s.sfxVolume = atoi(v.c_str());
 			else if (k == "voiceVolume") s.voiceVolume = atoi(v.c_str());
@@ -892,8 +920,11 @@ struct GameStub_F2B : GameStub {
 			"stickSensitivity=%.3f\n"
 			"cameraDistScale=%.3f\n"
 			"autoReload=%d\n"
+			"autoDrawOnFire=%d\n"
 			"easyShoot=%d\n"
 			"stepInShooting=%d\n"
+			"gamepadRumble=%d\n"
+			"rumbleStrength=%d\n"
 			"musicVolume=%d\n"
 			"sfxVolume=%d\n"
 			"voiceVolume=%d\n"
@@ -911,8 +942,11 @@ struct GameStub_F2B : GameStub {
 			s.stickSensitivity,
 			s.cameraDistScale,
 			s.autoReload ? 1 : 0,
+			s.autoDrawOnFire ? 1 : 0,
 			s.easyShoot ? 1 : 0,
 			s.stepInShooting ? 1 : 0,
+			s.gamepadRumble ? 1 : 0,
+			s.rumbleStrength,
 			s.musicVolume,
 			s.sfxVolume,
 			s.voiceVolume,

@@ -68,8 +68,11 @@ struct RemasterSettings {
 	float stickSensitivity; // 0.25..2.50 (1.0 default)
 	float cameraDistScale;  // 0.75..1.40 (1.0 default)
 	bool autoReload;
+	bool autoDrawOnFire;
 	bool easyShoot;
 	bool stepInShooting;
+	bool gamepadRumble;
+	int rumbleStrength;     // 0..100%
 	// Audio (0..100%)
 	int musicVolume;
 	int sfxVolume;
@@ -107,6 +110,8 @@ struct GameStub {
 	virtual void saveState(int slot) = 0;
 	virtual void takeScreenshot() = 0;
 	virtual bool shouldVibrate() = 0;
+	virtual bool popRumble(float *lowFreq, float *highFreq, int *durationMs) = 0;
+	virtual const char *getSavePath() = 0;
 	virtual void getSettings(RemasterSettings *out) = 0;
 	virtual void applySettings(const RemasterSettings *in) = 0;
 	virtual void warpToLevel(int levelNum) = 0;

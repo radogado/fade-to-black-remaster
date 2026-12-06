@@ -622,6 +622,9 @@ bool Game::loadGameState(int num) {
 	_camCut = true;
 	_sceneReady = false;
 	_pendingModernPitch = -1;
+	_autoDrawCooldown = 0;
+	_rumbleLow = _rumbleHigh = 0.0f;
+	_rumbleMs = 0;
 	for (int i = 0; i < kObjectKeysTableSize; ++i) {
 		if (_objectKeysTable[i]) {
 			_objectKeysTable[i]->renderInterpValid = false;

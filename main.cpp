@@ -8,9 +8,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
-#ifdef __APPLE__
 #include <filesystem>
-#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <emscripten/html5.h>
@@ -63,6 +61,8 @@ struct AppState {
 	bool fullscreen = false;
 	float mouseSensitivity = 1.0f;
 	float stickSensitivity = 1.0f;
+	bool gamepadRumble = true;
+	int rumbleStrength = 80;
 	bool quitGame = false;
 	bool paused = false;
 	bool running = false;
@@ -80,50 +80,70 @@ struct AppState {
 
 static AppState gApp;
 
+static const struct {
+	const char *keyword;
+	int keyMapping;
+} kControlMappings[] = {
+	{ "gun_mode", kKeyCodeAlt },
+	{ "shoot", kKeyCodeCtrl },
+	{ "walk", kKeyCodeShift },
+	{ "activate", kKeyCodeSpace },
+	{ "reload_gun", kKeyCodeReturn },
+	{ "change_inventory", kKeyCodeTab },
+	{ "escape", kKeyCodeEscape },
+	{ "inventory", kKeyCodeI },
+	{ "jump", kKeyCodeJ },
+	{ "use", kKeyCodeU },
+	{ "item1", kKeyCode1 },
+	{ "item2", kKeyCode2 },
+	{ "item3", kKeyCode3 },
+	{ "item4", kKeyCode4 },
+	{ "item5", kKeyCode5 },
+	{ "foot_step", kKeyCodePageUp },
+	{ "back_step", kKeyCodePageDown },
+	{ 0, -1 }
+};
+
+static const struct {
+	const char *name;
+	int code;
+} kGamepadButtons[] = {
+	{ "back", SDL_CONTROLLER_BUTTON_BACK },
+	{ "guide", SDL_CONTROLLER_BUTTON_GUIDE },
+	{ "start", SDL_CONTROLLER_BUTTON_START },
+	{ "leftstick", SDL_CONTROLLER_BUTTON_LEFTSTICK },
+	{ "leftshoulder", SDL_CONTROLLER_BUTTON_LEFTSHOULDER },
+	{ "rightstick", SDL_CONTROLLER_BUTTON_RIGHTSTICK },
+	{ "rightshoulder", SDL_CONTROLLER_BUTTON_RIGHTSHOULDER },
+	{ "a", SDL_CONTROLLER_BUTTON_A },
+	{ "b", SDL_CONTROLLER_BUTTON_B },
+	{ "x", SDL_CONTROLLER_BUTTON_X },
+	{ "y", SDL_CONTROLLER_BUTTON_Y },
+	{ 0, -1 }
+};
+
+static const char *keywordForKeyCode(int keyCode) {
+	for (int i = 0; kControlMappings[i].keyword; ++i) {
+		if (kControlMappings[i].keyMapping == keyCode) {
+			return kControlMappings[i].keyword;
+		}
+	}
+	return nullptr;
+}
+
+static const char *nameForGamepadButton(int button) {
+	for (int i = 0; kGamepadButtons[i].name; ++i) {
+		if (kGamepadButtons[i].code == button) {
+			return kGamepadButtons[i].name;
+		}
+	}
+	return nullptr;
+}
+
 static int readKeyMap(FILE *fp) {
 	static const char *kKeyboardScancode = "keyboard.scancode.";
 	static const char *kGamepadButton = "gamepad.button.";
 	static const char *kJoystickButton = "joystick.button.";
-	static const struct {
-		const char *keyword;
-		int keyMapping;
-	} mappings[] = {
-		{ "gun_mode", kKeyCodeAlt },
-		{ "shoot", kKeyCodeCtrl },
-		{ "walk", kKeyCodeShift },
-		{ "activate", kKeyCodeSpace },
-		{ "reload_gun", kKeyCodeReturn },
-		{ "change_inventory", kKeyCodeTab },
-		{ "escape", kKeyCodeEscape },
-		{ "inventory", kKeyCodeI },
-		{ "jump", kKeyCodeJ },
-		{ "use", kKeyCodeU },
-		{ "item1", kKeyCode1 },
-		{ "item2", kKeyCode2 },
-		{ "item3", kKeyCode3 },
-		{ "item4", kKeyCode4 },
-		{ "item5", kKeyCode5 },
-		{ "foot_step", kKeyCodePageUp },
-		{ "back_step", kKeyCodePageDown },
-		{ 0, -1 }
-	};
-	static const struct {
-		const char *name;
-		int code;
-	} buttons[] = {
-		{ "back", SDL_CONTROLLER_BUTTON_BACK },
-		{ "guide", SDL_CONTROLLER_BUTTON_GUIDE },
-		{ "start", SDL_CONTROLLER_BUTTON_START },
-		{ "leftstick", SDL_CONTROLLER_BUTTON_LEFTSTICK },
-		{ "leftshoulder", SDL_CONTROLLER_BUTTON_LEFTSHOULDER },
-		{ "rightstick", SDL_CONTROLLER_BUTTON_RIGHTSTICK },
-		{ "rightshoulder", SDL_CONTROLLER_BUTTON_RIGHTSHOULDER },
-		{ "a", SDL_CONTROLLER_BUTTON_A },
-		{ "b", SDL_CONTROLLER_BUTTON_B },
-		{ "x", SDL_CONTROLLER_BUTTON_X },
-		{ "y", SDL_CONTROLLER_BUTTON_Y },
-		{ 0, -1 }
-	};
 	int lineNumber = 0;
 	int mappingCount = 0;
 	char buf[256];
@@ -140,9 +160,9 @@ static int readKeyMap(FILE *fp) {
 			}
 			int keyMapping = -1;
 			if (*p) {
-				for (int i = 0; mappings[i].keyword; ++i) {
-					if (strncmp(p, mappings[i].keyword, strlen(mappings[i].keyword)) == 0) {
-						keyMapping = mappings[i].keyMapping;
+				for (int i = 0; kControlMappings[i].keyword; ++i) {
+					if (strncmp(p, kControlMappings[i].keyword, strlen(kControlMappings[i].keyword)) == 0) {
+						keyMapping = kControlMappings[i].keyMapping;
 						break;
 					}
 				}
@@ -159,9 +179,9 @@ static int readKeyMap(FILE *fp) {
 				}
 			} else if (strncmp(buf, kGamepadButton, strlen(kGamepadButton)) == 0) {
 				const char *name = buf + strlen(kGamepadButton);
-				for (int i = 0; buttons[i].name; ++i) {
-					if (strncmp(name, buttons[i].name, strlen(buttons[i].name)) == 0) {
-						int button = buttons[i].code;
+				for (int i = 0; kGamepadButtons[i].name; ++i) {
+					if (strncmp(name, kGamepadButtons[i].name, strlen(kGamepadButtons[i].name)) == 0) {
+						int button = kGamepadButtons[i].code;
 						if (button >= 0 && button < kGamepadMapSize) {
 							gGamepadMap[button] = keyMapping;
 							++mappingCount;
@@ -181,7 +201,7 @@ static int readKeyMap(FILE *fp) {
 	return mappingCount;
 }
 
-static void setupKeyMap() {
+static void applyDefaultKeyMap() {
 	memset(gKeyScancodeMap, 0, sizeof(gKeyScancodeMap));
 	memset(gGamepadMap, 0, sizeof(gGamepadMap));
 	memset(gJoystickMap, 0, sizeof(gJoystickMap));
@@ -201,25 +221,6 @@ static void setupKeyMap() {
 	gGamepadMap[SDL_CONTROLLER_BUTTON_DPAD_DOWN]  = kKeyCodeDown;
 	gGamepadMap[SDL_CONTROLLER_BUTTON_DPAD_LEFT]  = kKeyCodeLeft;
 	gGamepadMap[SDL_CONTROLLER_BUTTON_DPAD_RIGHT] = kKeyCodeRight;
-
-	FILE *fp = fopen(kControlsCfg, "rb");
-#ifndef __EMSCRIPTEN__
-	if (!fp) {
-		char *base = SDL_GetBasePath();
-		if (base) {
-			std::string cfgPath = std::string(base) + kControlsCfg;
-			SDL_free(base);
-			fp = fopen(cfgPath.c_str(), "rb");
-		}
-	}
-#endif
-	if (fp) {
-		const int mappingCount = readKeyMap(fp);
-		fclose(fp);
-		if (mappingCount != 0) {
-			return;
-		}
-	}
 
 	// Default modern + classic keyboard controls
 	gKeyScancodeMap[SDL_SCANCODE_LALT]     = kKeyCodeAlt;
@@ -270,6 +271,259 @@ static void setupKeyMap() {
 	gGamepadMap[SDL_CONTROLLER_BUTTON_LEFTSHOULDER]  = kKeyCodeJ;
 	gGamepadMap[SDL_CONTROLLER_BUTTON_RIGHTSTICK]    = kKeyCodeShift;
 	gGamepadMap[SDL_CONTROLLER_BUTTON_RIGHTSHOULDER] = kKeyCodeShift;
+}
+
+static void syncBrowserSaves();
+
+static void saveControlsCfg() {
+	if (!gApp.stub) return;
+	const char *saveDir = gApp.stub->getSavePath();
+	if (!saveDir || !saveDir[0]) return;
+	std::error_code ec;
+	std::filesystem::create_directories(saveDir, ec);
+	std::string path = std::string(saveDir) + "/" + kControlsCfg;
+	FILE *fp = fopen(path.c_str(), "wb");
+	if (!fp) return;
+	fprintf(fp, "# Fade To Black Remaster controls configuration (auto-saved via F10 -> Keybinds)\n\n");
+	for (int sc = 0; sc < gKeyScancodeMapSize; ++sc) {
+		const char *kw = keywordForKeyCode(gKeyScancodeMap[sc]);
+		if (kw) {
+			fprintf(fp, "keyboard.scancode.%d = %s\n", sc, kw);
+		}
+	}
+	fprintf(fp, "\n");
+	for (int btn = 0; btn < kGamepadMapSize; ++btn) {
+		const char *bname = nameForGamepadButton(btn);
+		const char *kw = keywordForKeyCode(gGamepadMap[btn]);
+		if (bname && kw) {
+			fprintf(fp, "gamepad.button.%s = %s\n", bname, kw);
+		}
+	}
+	fprintf(fp, "\n");
+	for (int jb = 0; jb < kJoystickMapSize; ++jb) {
+		const char *kw = keywordForKeyCode(gJoystickMap[jb]);
+		if (kw) {
+			fprintf(fp, "joystick.button.%d = %s\n", jb, kw);
+		}
+	}
+	fclose(fp);
+	syncBrowserSaves();
+}
+
+static void setupKeyMap() {
+	memset(gKeyScancodeMap, 0, sizeof(gKeyScancodeMap));
+	memset(gGamepadMap, 0, sizeof(gGamepadMap));
+	memset(gJoystickMap, 0, sizeof(gJoystickMap));
+
+	// Movement & camera distance keys always wired as baseline
+	gKeyScancodeMap[SDL_SCANCODE_LEFT]   = kKeyCodeLeft;
+	gKeyScancodeMap[SDL_SCANCODE_RIGHT]  = kKeyCodeRight;
+	gKeyScancodeMap[SDL_SCANCODE_UP]     = kKeyCodeUp;
+	gKeyScancodeMap[SDL_SCANCODE_DOWN]   = kKeyCodeDown;
+	gKeyScancodeMap[SDL_SCANCODE_A]      = kKeyCodeLeft;
+	gKeyScancodeMap[SDL_SCANCODE_D]      = kKeyCodeRight;
+	gKeyScancodeMap[SDL_SCANCODE_W]      = kKeyCodeUp;
+	gKeyScancodeMap[SDL_SCANCODE_S]      = kKeyCodeDown;
+	gKeyScancodeMap[SDL_SCANCODE_H]      = kKeyCodeFarNear;
+	gKeyScancodeMap[SDL_SCANCODE_K]      = kKeyCodeFarNear;
+
+	gGamepadMap[SDL_CONTROLLER_BUTTON_DPAD_UP]    = kKeyCodeUp;
+	gGamepadMap[SDL_CONTROLLER_BUTTON_DPAD_DOWN]  = kKeyCodeDown;
+	gGamepadMap[SDL_CONTROLLER_BUTTON_DPAD_LEFT]  = kKeyCodeLeft;
+	gGamepadMap[SDL_CONTROLLER_BUTTON_DPAD_RIGHT] = kKeyCodeRight;
+
+	FILE *fp = nullptr;
+	if (gApp.stub) {
+		const char *saveDir = gApp.stub->getSavePath();
+		if (saveDir && saveDir[0]) {
+			std::string userCfg = std::string(saveDir) + "/" + kControlsCfg;
+			fp = fopen(userCfg.c_str(), "rb");
+		}
+	}
+	if (!fp) {
+		fp = fopen(kControlsCfg, "rb");
+	}
+#ifndef __EMSCRIPTEN__
+	if (!fp) {
+		char *base = SDL_GetBasePath();
+		if (base) {
+			std::string cfgPath = std::string(base) + kControlsCfg;
+			SDL_free(base);
+			fp = fopen(cfgPath.c_str(), "rb");
+		}
+	}
+#endif
+	if (fp) {
+		const int mappingCount = readKeyMap(fp);
+		fclose(fp);
+		if (mappingCount != 0) {
+			return;
+		}
+	}
+
+	applyDefaultKeyMap();
+}
+
+static void playControllerRumble(AppState *app, float lowFreq, float highFreq, int durationMs) {
+	if (!app || !app->gamepadRumble || app->rumbleStrength <= 0 || durationMs <= 0) {
+		return;
+	}
+	const float scale = (float)app->rumbleStrength / 100.0f;
+	float lf = lowFreq * scale;
+	float hf = highFreq * scale;
+	if (lf < 0.0f) lf = 0.0f;
+	if (lf > 1.0f) lf = 1.0f;
+	if (hf < 0.0f) hf = 0.0f;
+	if (hf > 1.0f) hf = 1.0f;
+
+#ifdef __EMSCRIPTEN__
+	EM_ASM({
+		try {
+			if (navigator.getGamepads) {
+				var pads = navigator.getGamepads();
+				for (var i = 0; i < pads.length; ++i) {
+					var p = pads[i];
+					if (p && p.vibrationActuator && p.vibrationActuator.playEffect) {
+						p.vibrationActuator.playEffect("dual-rumble", {
+							startDelay: 0,
+							duration: $2,
+							weakMagnitude: $1,
+							strongMagnitude: $0
+						});
+					}
+				}
+			}
+		} catch (e) {}
+	}, (double)lf, (double)hf, durationMs);
+#else
+	bool rumbled = false;
+	if (app->controller) {
+		const Uint16 lowU16 = (Uint16)(lf * 65535.0f + 0.5f);
+		const Uint16 highU16 = (Uint16)(hf * 65535.0f + 0.5f);
+		if (SDL_GameControllerRumble(app->controller, lowU16, highU16, (Uint32)durationMs) == 0) {
+			rumbled = true;
+		}
+	}
+	if (!rumbled && app->haptic) {
+		float strength = (lf > hf) ? lf : hf;
+		SDL_HapticRumbleInit(app->haptic);
+		SDL_HapticRumblePlay(app->haptic, strength, (Uint32)durationMs);
+	}
+#endif
+}
+
+static void hostFormatKeyboardBinding(int keyCode, char *buf, int bufSize) {
+	if (!buf || bufSize <= 0) return;
+	std::string out;
+	int count = 0;
+	for (int sc = 0; sc < gKeyScancodeMapSize; ++sc) {
+		if (gKeyScancodeMap[sc] == keyCode) {
+			const char *name = SDL_GetScancodeName((SDL_Scancode)sc);
+			if (name && name[0]) {
+				if (count > 0) out += ", ";
+				out += name;
+				++count;
+				if (count >= 3) break;
+			}
+		}
+	}
+	snprintf(buf, bufSize, "%s", out.empty() ? "---" : out.c_str());
+}
+
+static void hostFormatGamepadBinding(int keyCode, char *buf, int bufSize) {
+	if (!buf || bufSize <= 0) return;
+	std::string out;
+	int count = 0;
+	for (int btn = 0; btn < kGamepadMapSize; ++btn) {
+		if (gGamepadMap[btn] == keyCode && nameForGamepadButton(btn)) {
+			const char *name = SDL_GameControllerGetStringForButton((SDL_GameControllerButton)btn);
+			if (name && name[0]) {
+				if (count > 0) out += ", ";
+				// Capitalize first letter for cleaner UI display
+				std::string pretty = name;
+				if (!pretty.empty()) pretty[0] = (char)toupper((unsigned char)pretty[0]);
+				out += pretty;
+				++count;
+				if (count >= 2) break;
+			}
+		}
+	}
+	snprintf(buf, bufSize, "%s", out.empty() ? "---" : out.c_str());
+}
+
+static void hostRebindKeyboard(int keyCode, int sdlScancode) {
+	if (sdlScancode <= 0 || sdlScancode >= gKeyScancodeMapSize) return;
+	for (int sc = 0; sc < gKeyScancodeMapSize; ++sc) {
+		if (gKeyScancodeMap[sc] == keyCode) {
+			gKeyScancodeMap[sc] = 0;
+		}
+	}
+	gKeyScancodeMap[sdlScancode] = keyCode;
+	saveControlsCfg();
+}
+
+static void hostRebindGamepad(int keyCode, int sdlControllerButton) {
+	if (sdlControllerButton < 0 || sdlControllerButton >= kGamepadMapSize) return;
+	if (!nameForGamepadButton(sdlControllerButton)) return;
+	for (int btn = 0; btn < kGamepadMapSize; ++btn) {
+		if (gGamepadMap[btn] == keyCode && nameForGamepadButton(btn)) {
+			gGamepadMap[btn] = 0;
+		}
+	}
+	gGamepadMap[sdlControllerButton] = keyCode;
+	saveControlsCfg();
+}
+
+static void hostResetKeybinds() {
+	applyDefaultKeyMap();
+	saveControlsCfg();
+}
+
+static void hostTestRumble() {
+	playControllerRumble(&gApp, 0.75f, 0.55f, 260);
+}
+
+static const char *hostGetControllerName() {
+	if (gApp.controller) {
+		return SDL_GameControllerName(gApp.controller);
+	}
+	if (gApp.joystick) {
+		return SDL_JoystickName(gApp.joystick);
+	}
+	return nullptr;
+}
+
+static const OverlayHostCallbacks kOverlayHostCallbacks = {
+	hostFormatKeyboardBinding,
+	hostFormatGamepadBinding,
+	hostRebindKeyboard,
+	hostRebindGamepad,
+	hostResetKeybinds,
+	hostTestRumble,
+	hostGetControllerName
+};
+
+static void openControllerAtIndex(AppState *app, int deviceIndex, bool notify) {
+	if (!app || app->controller || !SDL_IsGameController(deviceIndex)) return;
+	app->controller = SDL_GameControllerOpen(deviceIndex);
+	if (app->controller) {
+		const char *name = SDL_GameControllerName(app->controller);
+		fprintf(stdout, "Using controller '%s'\n", name ? name : "Gamepad");
+#ifndef __EMSCRIPTEN__
+		if (!app->haptic) {
+			app->haptic = SDL_HapticOpenFromJoystick(SDL_GameControllerGetJoystick(app->controller));
+			if (app->haptic && !SDL_HapticRumbleSupported(app->haptic)) {
+				SDL_HapticClose(app->haptic);
+				app->haptic = nullptr;
+			}
+		}
+#endif
+		if (notify) {
+			char msg[128];
+			snprintf(msg, sizeof(msg), "Gamepad Connected: %s", name ? name : "Controller");
+			app->overlay.pushToast(msg, kToastSuccess);
+		}
+	}
 }
 
 static SDL_AudioDeviceID gAudioDev = 0;
@@ -414,10 +668,29 @@ static void appFrame(void *userdata) {
 	int h = gWindowH;
 	SDL_Event ev;
 	while (SDL_PollEvent(&ev)) {
+		const bool wasCapturing = app->overlay.isCapturingInput();
 		app->overlay.processEvent(&ev);
 
 		if (ev.type == SDL_QUIT) {
 			app->quitGame = true;
+			continue;
+		}
+		if (ev.type == SDL_CONTROLLERDEVICEADDED) {
+			openControllerAtIndex(app, ev.cdevice.which, true);
+			continue;
+		}
+		if (ev.type == SDL_CONTROLLERDEVICEREMOVED) {
+			if (app->controller && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(app->controller)) == ev.cdevice.which) {
+				SDL_GameControllerClose(app->controller);
+				app->controller = nullptr;
+				if (app->haptic) {
+					SDL_HapticClose(app->haptic);
+					app->haptic = nullptr;
+				}
+				app->gpLeftX = app->gpLeftY = app->gpRightX = app->gpRightY = 0.0f;
+				app->gpLTriggerDown = app->gpRTriggerDown = false;
+				app->overlay.pushToast("Gamepad Disconnected", kToastWarning);
+			}
 			continue;
 		}
 		if (ev.type == SDL_WINDOWEVENT) {
@@ -459,7 +732,7 @@ static void appFrame(void *userdata) {
 			toggleFullscreen(app);
 			continue;
 		}
-		if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_F10 && !ev.key.repeat) {
+		if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_F10 && !ev.key.repeat && !wasCapturing) {
 			app->overlay.toggleMenu();
 			if (app->overlay.isMenuOpen()) {
 				setPointerLock(app, false);
@@ -468,7 +741,7 @@ static void appFrame(void *userdata) {
 			continue;
 		}
 		if (app->overlay.isMenuOpen()) {
-			if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE && !ev.key.repeat) {
+			if (!wasCapturing && ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE && !ev.key.repeat) {
 				app->overlay.setMenuOpen(false);
 			}
 			continue;
@@ -693,12 +966,14 @@ static void appFrame(void *userdata) {
 		app->stub->initGL(gDrawableW, gDrawableH, _aspectRatio);
 	}
 
-	// Sync sensitivity from engine settings & update OS cursor visibility for Options menu
+	// Sync sensitivity & rumble preferences from engine settings & update OS cursor visibility
 	{
 		RemasterSettings curSettings;
 		app->stub->getSettings(&curSettings);
 		app->mouseSensitivity = curSettings.mouseSensitivity;
 		app->stickSensitivity = curSettings.stickSensitivity;
+		app->gamepadRumble = curSettings.gamepadRumble;
+		app->rumbleStrength = curSettings.rumbleStrength;
 	}
 	const bool menuOpen = app->overlay.isMenuOpen();
 	if (menuOpen != app->prevMenuOpen) {
@@ -745,7 +1020,7 @@ static void appFrame(void *userdata) {
 				app->overlay.setMenuOpen(true);
 			}
 			bool reqFullscreen = false;
-			app->overlay.render(app->stub, gSaveSlot, dtSec, app->fullscreen, &reqFullscreen, &app->quitGame);
+			app->overlay.render(app->stub, gSaveSlot, dtSec, app->fullscreen, &reqFullscreen, &app->quitGame, &kOverlayHostCallbacks);
 			if (reqFullscreen) {
 				toggleFullscreen(app);
 			}
@@ -762,9 +1037,14 @@ static void appFrame(void *userdata) {
 		if (app->stub->popNeedsBrowserSync()) {
 			syncBrowserSaves();
 		}
-		if (steps > 0 && app->stub->shouldVibrate() && app->haptic) {
-			SDL_HapticRumbleInit(app->haptic);
-			SDL_HapticRumblePlay(app->haptic, 1.0f, 500);
+		if (steps > 0) {
+			float rLow = 0.0f, rHigh = 0.0f;
+			int rMs = 0;
+			if (app->stub->popRumble(&rLow, &rHigh, &rMs)) {
+				playControllerRumble(app, rLow, rHigh, rMs);
+			} else if (app->stub->shouldVibrate()) {
+				playControllerRumble(app, 0.85f, 0.60f, 340);
+			}
 		}
 	} else {
 #ifndef __EMSCRIPTEN__
@@ -1004,30 +1284,20 @@ static int startEngine(int argc, char *argv[]) {
 
 	if (SDL_NumJoysticks() > 0) {
 		SDL_GameControllerAddMappingsFromFile("gamecontrollerdb.txt");
-		if (SDL_IsGameController(kJoystickDefaultIndex)) {
-			gApp.controller = SDL_GameControllerOpen(kJoystickDefaultIndex);
-			if (gApp.controller) {
-				fprintf(stdout, "Using controller '%s'\n", SDL_GameControllerName(gApp.controller));
-#ifndef __EMSCRIPTEN__
-				gApp.haptic = SDL_HapticOpenFromJoystick(SDL_GameControllerGetJoystick(gApp.controller));
-#endif
-			}
-		}
+		openControllerAtIndex(&gApp, kJoystickDefaultIndex, false);
 		if (!gApp.controller) {
 			gApp.joystick = SDL_JoystickOpen(kJoystickDefaultIndex);
 			if (gApp.joystick) {
 				fprintf(stdout, "Using joystick '%s'\n", SDL_JoystickName(gApp.joystick));
 #ifndef __EMSCRIPTEN__
 				gApp.haptic = SDL_HapticOpenFromJoystick(gApp.joystick);
+				if (gApp.haptic && !SDL_HapticRumbleSupported(gApp.haptic)) {
+					SDL_HapticClose(gApp.haptic);
+					gApp.haptic = nullptr;
+				}
 #endif
 			}
 		}
-#ifndef __EMSCRIPTEN__
-		if (gApp.haptic && !SDL_HapticRumbleSupported(gApp.haptic)) {
-			SDL_HapticClose(gApp.haptic);
-			gApp.haptic = nullptr;
-		}
-#endif
 	}
 
 	gApp.stub->initGL(gDrawableW, gDrawableH, _aspectRatio);

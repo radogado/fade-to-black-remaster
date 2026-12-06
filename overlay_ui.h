@@ -9,6 +9,16 @@
 #include <SDL.h>
 #include "stub.h"
 
+struct OverlayHostCallbacks {
+	void (*formatKeyboardBinding)(int keyCode, char *buf, int bufSize);
+	void (*formatGamepadBinding)(int keyCode, char *buf, int bufSize);
+	void (*rebindKeyboard)(int keyCode, int sdlScancode);
+	void (*rebindGamepad)(int keyCode, int sdlControllerButton);
+	void (*resetKeybinds)();
+	void (*testRumble)();
+	const char *(*getControllerName)();
+};
+
 struct OverlayUI {
 	bool init(SDL_Window *window, SDL_GLContext glContext);
 	void shutdown();
@@ -19,13 +29,14 @@ struct OverlayUI {
 	void setMenuOpen(bool open);
 	void toggleMenu();
 	bool isMenuOpen() const;
+	bool isCapturingInput() const;
 
 	void pushToast(const char *text, int kind = kToastInfo, float durationSec = 2.6f);
 
 	// Draws active toasts and (if open) the F10 Options menu.
 	// Updates saveSlot if the user picks a different Quick Save slot.
 	// Sets outRequestQuit / outToggleFullscreen on Desktop button clicks.
-	void render(GameStub *stub, int &saveSlot, float deltaSec, bool isFullscreen, bool *outToggleFullscreen, bool *outRequestQuit);
+	void render(GameStub *stub, int &saveSlot, float deltaSec, bool isFullscreen, bool *outToggleFullscreen, bool *outRequestQuit, const OverlayHostCallbacks *host = nullptr);
 };
 
 #endif // OVERLAY_UI_H__

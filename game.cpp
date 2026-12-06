@@ -55,6 +55,8 @@ Game::Game(Render *render, const GameParams *params)
 	memset(_iconsTable, 0, sizeof(_iconsTable));
 
 	_modernControls = true;
+	_autoDrawOnFire = true;
+	_autoDrawCooldown = 0;
 	_dynamicLightsEnabled = true;
 	_crosshairEnabled = true;
 	_modernCamInit = false;
@@ -67,6 +69,9 @@ Game::Game(Render *render, const GameParams *params)
 	_modernViewCurrX = _modernViewCurrZ = 0;
 	_modernLookIdleTicks = 0;
 	_pendingModernPitch = -1;
+	_rumbleLow = 0.0f;
+	_rumbleHigh = 0.0f;
+	_rumbleMs = 0;
 
 	_sceneReady = false;
 	_camCut = true;
@@ -114,6 +119,9 @@ void Game::clearGlobalData() {
 	memset(_inputButtonKey, 0, sizeof(_inputButtonKey));
 	_inputButtonMouse = _inputDirMouse = 0;
 	_inputKeyAction = _inputKeyUse = _inputKeyJump = false;
+	_autoDrawCooldown = 0;
+	_rumbleLow = _rumbleHigh = 0.0f;
+	_rumbleMs = 0;
 }
 
 void Game::clearLevelData() {
@@ -4773,6 +4781,13 @@ bool Game::sendMessage(int msg, int16_t destObjKey) {
 						}
 						if (_conradHit == 0) {
 							_conradHit = 2;
+							if (envp3d == 5) {
+								// Active energy shield deflected impact
+								triggerRumble(0.45f, 0.72f, 180);
+							} else {
+								// Heavy body hit
+								triggerRumble(0.88f, 0.62f, 340);
+							}
 						}
 					}
 					if ((_params.cheats & kCheatLifeCounter) == 0) {

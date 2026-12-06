@@ -2,6 +2,9 @@
 
 A modernized, cross-platform + in-browser remaster of Delphine Software's **Fade to Black (1995)**, built on top of Gregory Montoir's `f2bgl` engine reimplementation.
 
+- **Play in Browser (GitHub Pages):** https://radogado.github.io/fade-to-black-remaster/
+- **Pre-Built Downloads (macOS Universal DMG, Windows x64, Linux x64, WebAssembly):** https://github.com/radogado/fade-to-black-remaster/releases
+
 > **Legal Notice:** This repository contains engine source code only and includes **zero copyrighted Delphine Software game assets**. You must supply your own legal PC DOS copy of *Fade to Black* (`DATA/`, `DELPHINE.INI`, `TRIGO.DAT`, etc.).
 
 ---
@@ -15,8 +18,10 @@ A modernized, cross-platform + in-browser remaster of Delphine Software's **Fade
   - Up to 8 real-time dynamic point lights from blaster bolts, explosions, energy particles, and Conrad's shield
   - Live Field of View adjustment (`[` / `]`) and live 3D texture filter toggle (Crisp Pixel vs. Linear)
   - Cutscene / 2D video filter modes: `Crisp Pixel`, `Smooth Bilinear`, and `Retro CRT Scanlines`
-- **Modern Controls & Wall-Safe Camera**
-  - 360° camera-relative WASD / Left-Stick exploration, combat strafing, mouse-look pointer lock, and twin-stick gamepad support
+- **Modern Controls, Haptics & Wall-Safe Camera**
+  - 360° camera-relative WASD / Left-Stick exploration, combat strafing, mouse-look pointer lock, and twin-stick gamepad support with hot-plugging
+  - **Auto-Draw Gun on Fire** when holstered (toggleable in `F10 → Controls`)
+  - **Dual-Motor Gamepad Rumble / Haptics** (`SDL_GameControllerRumble` on Desktop + Web Gamepad API in Browser) for blaster recoil, shield deflections, body hits, and explosions
   - Instant `F3` toggle between **Modern** and **Classic Tank** controls
   - Multi-ray wall-safe follow camera with strict open-cell clamping and adjustable follow distance
   - Minimalist sci-fi combat crosshair when aiming in Modern mode
@@ -28,7 +33,7 @@ A modernized, cross-platform + in-browser remaster of Delphine Software's **Fade
   - External HD Texture overrides (`saves/mods/textures/tex_<key>.png`) with one-click texture dumping
   - Custom `.ogg` / `.wav` soundtrack overrides (`saves/mods/music/<track>.ogg`)
 - **Quality of Life**
-  - In-game **`F10` Options & Graphics Menu** (Dear ImGui) with persistent `remaster.cfg`
+  - In-game **`F10` Options, Graphics & Keybinds Menu** (Dear ImGui) with persistent `remaster.cfg` and interactive keyboard/gamepad rebinding (`saves/controls.cfg`)
   - Animated HUD toast notifications for live toggles, saves, and checkpoints
   - Automatic cross-level **Auto-Save Checkpoints** on level transitions + 10 Quick Save slots (`F5` / `F9`)
   - Borderless fullscreen toggle (`F11` / `Alt+Enter` on Windows & Linux; `Ctrl+Cmd+F` on macOS)
@@ -77,8 +82,8 @@ Push this repository to GitHub and `.github/workflows/build-release.yml` automat
 |---|---|
 | `WASD` / Left Stick | Move / Strafe (Camera-Relative in Modern Mode) |
 | Mouse / Right Stick | Look & Aim (Click canvas/window for Pointer Lock) |
-| `LMB` / `Ctrl` | Shoot (Auto-Reloads) |
-| `RMB` / `F` / `Alt` | Draw / Holster Weapon |
+| `LMB` / `RT` / `Ctrl` | Shoot (Auto-Draws & Auto-Reloads) |
+| `RMB` / `LT` / `F` / `Alt` | Draw / Holster Weapon |
 | `E` / `Space` | Activate / Interact |
 | `J` / `I` / `U` / `R` | Jump / Inventory / Use / Reload |
 | `F10` | Remaster Options & Graphics Menu |

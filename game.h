@@ -652,6 +652,8 @@ struct Game {
 
 	// Phase 2: Modern controls & wall-safe smooth camera
 	bool _modernControls;
+	bool _autoDrawOnFire;
+	int _autoDrawCooldown;
 	bool _modernCamInit;
 	float _modernCamYaw;
 	float _modernCamDist, _modernCamDistPrev;
@@ -662,6 +664,16 @@ struct Game {
 	int _modernViewCurrX, _modernViewCurrZ;
 	int _modernLookIdleTicks;
 	int _pendingModernPitch; // -1 if none; applied right before runObject() for exact phase lock
+
+	// Gamepad haptic / rumble event accumulator (consumed per tick by host)
+	float _rumbleLow;
+	float _rumbleHigh;
+	int _rumbleMs;
+	void triggerRumble(float low, float high, int durationMs) {
+		if (low > _rumbleLow) _rumbleLow = low;
+		if (high > _rumbleHigh) _rumbleHigh = high;
+		if (durationMs > _rumbleMs) _rumbleMs = durationMs;
+	}
 
 	// Phase 3: Decoupled 60/120+ FPS render interpolation
 	bool _sceneReady;

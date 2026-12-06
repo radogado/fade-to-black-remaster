@@ -3,6 +3,7 @@
  * Copyright (C) 2006-2012 Gregory Montoir (cyx@users.sourceforge.net)
  */
 
+#include <math.h>
 #include "game.h"
 #include "trigo.h"
 
@@ -612,6 +613,17 @@ int Game::op_sendShootMessage(int argc, int32_t *argv) {
 	int zPos = _currentObject->zPos;
 	int num = _currentObject->specialData[1][18];
 	GameObject *o = _objectsPtrTable[kObjPtrConrad];
+	if (o && radius > 0) {
+		const float dx = (float)((o->xPos + o->xPosParent) - xPos);
+		const float dz = (float)((o->zPos + o->zPosParent) - zPos);
+		const float dist = sqrtf(dx * dx + dz * dz);
+		const float maxHearDist = (float)radius * 4.5f;
+		if (dist < maxHearDist && maxHearDist > 1.0f) {
+			float falloff = 1.0f - (dist / maxHearDist);
+			if (falloff < 0.2f) falloff = 0.2f;
+			triggerRumble(0.82f * falloff, 0.38f * falloff, 260);
+		}
+	}
 	sendShootMessageHelper(o, xPos, zPos, radius, num);
 	if (_varsTable[kVarPlayerObject] > 0) {
 		o = getObjectByKey(_varsTable[kVarPlayerObject]);
@@ -702,6 +714,9 @@ int Game::op_getShootInfo(int argc, int32_t *argv) {
 	o_shoot->specialData[1][10] = 0x400013;
 	setObjectParent(o_shoot, _objectsPtrTable[kObjPtrWorld]);
 	_varsTable[29] = _currentObject->objKey;
+	if (o == _objectsPtrTable[kObjPtrGun]) {
+		triggerRumble(0.28f, 0.58f, 95);
+	}
 	return -1;
 }
 

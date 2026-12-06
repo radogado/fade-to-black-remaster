@@ -222,8 +222,8 @@
       <div class="controls-grid">
         <div><strong>WASD / Left Stick</strong> — Camera-Relative Move / Strafe</div>
         <div><strong>Mouse / Right Stick</strong> — Click Canvas to Look &amp; Aim</div>
-        <div><strong>LMB / Ctrl</strong> — Shoot (Auto-Reload)</div>
-        <div><strong>RMB / F / Alt</strong> — Draw / Holster Gun</div>
+        <div><strong>LMB / RT / Ctrl</strong> — Shoot (Auto-Draws &amp; Auto-Reloads)</div>
+        <div><strong>RMB / LT / F / Alt</strong> — Draw / Holster Gun</div>
         <div><strong>E / Space</strong> — Activate / Interact</div>
         <div><strong>F3</strong> — Toggle Modern / Classic Tank Controls</div>
         <div><strong>J / I / U / R</strong> — Jump / Inventory / Use / Reload</div>
@@ -560,6 +560,9 @@ async function pickFolderModernOrFallback() {
 }
 
 async function tryAutoLoadFromLocalServer() {
+  if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+    return false;
+  }
   try {
     const infoResp = await fetch('/api/local-info', { cache: 'no-store' });
     if (!infoResp.ok) return false;

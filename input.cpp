@@ -292,9 +292,36 @@ void Game::updateGameInput() {
 		updateMouseInput();
 	}
 	bool ctrlKey = inp.ctrlKey;
+	bool altKey = inp.altKey;
 	uint8_t savedDirMask = inp.dirMask;
 	bool savedFootStep = inp.footStepKey;
 	bool savedBackStep = inp.backStepKey;
+	if (_autoDrawCooldown > 0) {
+		--_autoDrawCooldown;
+	}
+	bool autoDrawPulse = false;
+	if (_autoDrawOnFire && _res._demoInputDataSize == 0 && _level != 12 &&
+		(_params.cheats & kCheatShootButtonToStep) == 0 &&
+		_objectsPtrTable[kObjPtrConrad] &&
+		_varsTable[kVarPlayerObject] == _objectsPtrTable[kObjPtrConrad]->objKey &&
+		_objectsPtrTable[kObjPtrGun] != nullptr &&
+		!isConradInShootingPos()) {
+		if (inp.ctrlKey && !inp.altKey && (_varsTable[9] == 0 || _varsTable[9] == 7)) {
+			if (_autoDrawCooldown == 0) {
+				inp.altKey = true;
+				inp.ctrlKey = false;
+				inp.dirMask = 0;
+				_autoDrawCooldown = 14; // ~0.7s guard against double-toggling while drawing
+				autoDrawPulse = true;
+			} else {
+				// Still mid-draw while holding Fire: hold back ctrlKey so the first
+				// tick in shooting stance generates a clean rising-edge shot (0x200).
+				inp.ctrlKey = false;
+			}
+		}
+	} else if (isConradInShootingPos()) {
+		_autoDrawCooldown = 0;
+	}
 	if ((_params.cheats & kCheatActivateButtonToShoot) != 0) {
 		if (isConradInShootingPos()) {
 			if (inp.spaceKey) {
@@ -332,6 +359,15 @@ void Game::updateGameInput() {
 		&& conrad && _varsTable[kVarPlayerObject] == conrad->objKey && _level != 12;
 
 	if (applyModernMove) {
+		if (autoDrawPulse) {
+			// Aim Conrad toward camera direction and stop running cleanly for this draw tick
+			if (_modernCamInit) {
+				float aimPitch = fmodf(-_modernCamYaw, 1024.0f);
+				if (aimPitch < 0.0f) aimPitch += 1024.0f;
+				_pendingModernPitch = ((int)lroundf(aimPitch)) & 1023;
+			}
+			inp.dirMask = 0;
+		} else {
 		float mx = inp.analogMoveX;
 		float my = inp.analogMoveY;
 		if (savedDirMask & kInputDirRight) mx += 1.0f;
@@ -387,6 +423,7 @@ void Game::updateGameInput() {
 				inp.dirMask = 0;
 			}
 		}
+		}
 	} else if ((_params.cheats & kCheatStepWithUpDownInShooting) != 0) {
 		if (isConradInShootingPos()) {
 			if (inp.shiftKey && (inp.dirMask & (kInputDirLeft | kInputDirRight)) == 0) {
@@ -403,6 +440,7 @@ void Game::updateGameInput() {
 	inp.footStepKey = savedFootStep;
 	inp.backStepKey = savedBackStep;
 	inp.ctrlKey = ctrlKey;
+	inp.altKey = altKey;
 	inp.enterKey = enterKey;
 	inp.shiftKey = shiftKey;
 }

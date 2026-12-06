@@ -59,6 +59,40 @@ static int gSelectedWarpLevel = 0;
 static float gUiScale = 1.0f;
 static std::vector<ActiveToast> gToasts;
 
+// Interactive keybind / gamepad capture state
+static int gCaptureMode = 0;        // 0 = none, 1 = keyboard, 2 = gamepad
+static int gCaptureKeyCode = 0;
+static const char *gCaptureActionLabel = "";
+static bool gCaptureCompleted = false;
+static int gCapturedCode = 0;       // SDL_Scancode or SDL_GameControllerButton
+static int gCapturedKind = 0;       // 1 = keyboard, 2 = gamepad
+
+struct RebindRow {
+	const char *label;
+	int keyCode;
+};
+
+static const RebindRow kRebindRows[] = {
+	{ "Draw / Holster Gun",        kKeyCodeAlt },
+	{ "Fire Weapon",               kKeyCodeCtrl },
+	{ "Activate / Interact",       kKeyCodeSpace },
+	{ "Walk / Strafe Modifier",    kKeyCodeShift },
+	{ "Reload Weapon",             kKeyCodeReturn },
+	{ "Jump",                      kKeyCodeJ },
+	{ "Use Equipped Item",         kKeyCodeU },
+	{ "Open Inventory",            kKeyCodeI },
+	{ "Cycle Inventory Category",  kKeyCodeTab },
+	{ "Original Game Menu",        kKeyCodeEscape },
+	{ "Step Forward",              kKeyCodePageUp },
+	{ "Step Backward",             kKeyCodePageDown },
+	{ "Quick Item 1",              kKeyCode1 },
+	{ "Quick Item 2",              kKeyCode2 },
+	{ "Quick Item 3",              kKeyCode3 },
+	{ "Quick Item 4",              kKeyCode4 },
+	{ "Quick Item 5",              kKeyCode5 },
+};
+static const int kRebindRowCount = (int)(sizeof(kRebindRows) / sizeof(kRebindRows[0]));
+
 static float computeUiScale() {
 #ifdef __EMSCRIPTEN__
 	double dpr = emscripten_get_device_pixel_ratio();
@@ -189,9 +223,28 @@ static void renderToasts(float deltaSec) {
 	}
 }
 
-static void renderOptionsMenu(GameStub *stub, int &saveSlot, bool isFullscreen, bool *outToggleFullscreen, bool *outRequestQuit) {
+static void renderOptionsMenu(GameStub *stub, int &saveSlot, bool isFullscreen, bool *outToggleFullscreen, bool *outRequestQuit, const OverlayHostCallbacks *host, OverlayUI *ui) {
 	if (!gMenuOpen || !stub) {
+		gCaptureMode = 0;
+		gCaptureCompleted = false;
 		return;
+	}
+
+	// Commit any completed keybind capture
+	if (gCaptureCompleted && host) {
+		char msg[128];
+		if (gCapturedKind == 1 && host->rebindKeyboard) {
+			host->rebindKeyboard(gCaptureKeyCode, gCapturedCode);
+			const char *kname = SDL_GetScancodeName((SDL_Scancode)gCapturedCode);
+			snprintf(msg, sizeof(msg), "Bound '%s' -> [%s]", gCaptureActionLabel, (kname && kname[0]) ? kname : "Key");
+			if (ui) ui->pushToast(msg, kToastSuccess);
+		} else if (gCapturedKind == 2 && host->rebindGamepad) {
+			host->rebindGamepad(gCaptureKeyCode, gCapturedCode);
+			const char *bname = SDL_GameControllerGetStringForButton((SDL_GameControllerButton)gCapturedCode);
+			snprintf(msg, sizeof(msg), "Bound '%s' -> Pad [%s]", gCaptureActionLabel, (bname && bname[0]) ? bname : "Btn");
+			if (ui) ui->pushToast(msg, kToastSuccess);
+		}
+		gCaptureCompleted = false;
 	}
 
 	RemasterSettings s;
@@ -301,17 +354,123 @@ static void renderOptionsMenu(GameStub *stub, int &saveSlot, bool isFullscreen, 
 					ImGui::Spacing();
 					ImGui::TextColored(ImVec4(0.65f, 0.78f, 0.92f, 1.0f), "Combat Quality-of-Life");
 					ImGui::Separator();
+					ImGui::Checkbox("Auto-Draw Gun When Firing While Holstered", &s.autoDrawOnFire);
 					ImGui::Checkbox("Auto-Reload Weapon", &s.autoReload);
 					ImGui::Checkbox("Fire with Shoot / Activate", &s.easyShoot);
 					ImGui::Checkbox("Step Forward/Back While Aiming", &s.stepInShooting);
 
 					ImGui::Spacing();
+					ImGui::TextColored(ImVec4(0.65f, 0.78f, 0.92f, 1.0f), "Gamepad Haptics & Rumble");
+					ImGui::Separator();
+					const char *padName = (host && host->getControllerName) ? host->getControllerName() : nullptr;
+					if (padName && padName[0]) {
+						ImGui::TextColored(ImVec4(0.30f, 0.88f, 0.52f, 1.0f), "Connected: %s", padName);
+					} else {
+						ImGui::TextDisabled("No gamepad detected (connect any Xbox/PlayStation/Switch controller)");
+					}
+					ImGui::Checkbox("Enable Rumble (Blaster Recoil, Shield/Body Hits, Explosions)", &s.gamepadRumble);
+					if (!s.gamepadRumble) ImGui::BeginDisabled();
+					ImGui::SetNextItemWidth(-125.0f * sc);
+					ImGui::SliderInt("##rumble_str", &s.rumbleStrength, 0, 100, "Strength: %d%%");
+					ImGui::SameLine();
+					if (ImGui::Button("Test Rumble", ImVec2(-1.0f, 0.0f))) {
+						if (host && host->testRumble) {
+							host->testRumble();
+						}
+					}
+					if (!s.gamepadRumble) ImGui::EndDisabled();
+
+					ImGui::Spacing();
 					ImGui::TextColored(ImVec4(0.65f, 0.78f, 0.92f, 1.0f), "Quick Reference");
 					ImGui::Separator();
 					ImGui::BulletText("WASD / Left Stick: Move & Strafe   |   Click Canvas: Mouse Look");
-					ImGui::BulletText("LMB / Ctrl: Shoot   |   RMB / F / Alt: Draw or Holster Gun");
+					ImGui::BulletText("LMB / RT / Ctrl: Shoot (Auto-Draws)   |   RMB / LT / F / Alt: Draw or Holster");
 					ImGui::BulletText("E / Space: Activate   |   J: Jump   |   I: Inventory   |   U: Use   |   R: Reload");
 					ImGui::BulletText("F5 / F9: Quick Save / Load   |   +/-: Change Slot   |   Esc: Original Menu");
+					ImGui::EndTabItem();
+				}
+
+				// ---- KEYBINDS TAB ----
+				if (ImGui::BeginTabItem("Keybinds")) {
+					ImGui::Spacing();
+					if (gCaptureMode == 1) {
+						ImGui::TextColored(ImVec4(0.98f, 0.78f, 0.22f, 1.0f),
+							"Listening for KEYBOARD key for '%s'... (Press Esc to cancel)", gCaptureActionLabel);
+					} else if (gCaptureMode == 2) {
+						ImGui::TextColored(ImVec4(0.98f, 0.78f, 0.22f, 1.0f),
+							"Listening for GAMEPAD button for '%s'... (Press Esc to cancel)", gCaptureActionLabel);
+					} else {
+						ImGui::TextDisabled("Click any Keyboard or Gamepad button to rebind. Saved to saves/controls.cfg.");
+					}
+					ImGui::Spacing();
+
+					if (ImGui::BeginTable("##keybinds_table", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+						ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch, 1.35f);
+						ImGui::TableSetupColumn("Keyboard", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+						ImGui::TableSetupColumn("Gamepad", ImGuiTableColumnFlags_WidthStretch, 0.9f);
+						ImGui::TableHeadersRow();
+
+						for (int i = 0; i < kRebindRowCount; ++i) {
+							const RebindRow &row = kRebindRows[i];
+							ImGui::TableNextRow();
+
+							ImGui::TableSetColumnIndex(0);
+							ImGui::AlignTextToFramePadding();
+							ImGui::TextUnformatted(row.label);
+
+							ImGui::TableSetColumnIndex(1);
+							char kbBuf[64] = "---";
+							if (host && host->formatKeyboardBinding) {
+								host->formatKeyboardBinding(row.keyCode, kbBuf, sizeof(kbBuf));
+							}
+							const bool capKb = (gCaptureMode == 1 && gCaptureKeyCode == row.keyCode);
+							char kbBtnId[96];
+							snprintf(kbBtnId, sizeof(kbBtnId), "%s##kb_%d", capKb ? "< Press Key... >" : kbBuf, row.keyCode);
+							if (capKb) {
+								ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.48f, 0.12f, 1.0f));
+							}
+							if (ImGui::Button(kbBtnId, ImVec2(-1.0f, 0.0f))) {
+								gCaptureMode = 1;
+								gCaptureKeyCode = row.keyCode;
+								gCaptureActionLabel = row.label;
+							}
+							if (capKb) {
+								ImGui::PopStyleColor();
+							}
+
+							ImGui::TableSetColumnIndex(2);
+							char gpBuf[64] = "---";
+							if (host && host->formatGamepadBinding) {
+								host->formatGamepadBinding(row.keyCode, gpBuf, sizeof(gpBuf));
+							}
+							const bool capGp = (gCaptureMode == 2 && gCaptureKeyCode == row.keyCode);
+							char gpBtnId[96];
+							snprintf(gpBtnId, sizeof(gpBtnId), "%s##gp_%d", capGp ? "< Press Pad... >" : gpBuf, row.keyCode);
+							if (capGp) {
+								ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.48f, 0.12f, 1.0f));
+							}
+							if (ImGui::Button(gpBtnId, ImVec2(-1.0f, 0.0f))) {
+								gCaptureMode = 2;
+								gCaptureKeyCode = row.keyCode;
+								gCaptureActionLabel = row.label;
+							}
+							if (capGp) {
+								ImGui::PopStyleColor();
+							}
+						}
+						ImGui::EndTable();
+					}
+
+					ImGui::Spacing();
+					ImGui::TextDisabled("Movement always supports Arrow Keys, WASD, Left Stick, and D-Pad. Triggers: LT = Gun, RT = Shoot.");
+					ImGui::Spacing();
+					if (ImGui::Button("Reset Keybinds to Defaults")) {
+						gCaptureMode = 0;
+						if (host && host->resetKeybinds) {
+							host->resetKeybinds();
+							if (ui) ui->pushToast("Keybinds Reset to Modern Defaults", kToastInfo);
+						}
+					}
 					ImGui::EndTabItem();
 				}
 
@@ -474,8 +633,11 @@ static void renderOptionsMenu(GameStub *stub, int &saveSlot, bool isFullscreen, 
 			s.stickSensitivity = 1.0f;
 			s.cameraDistScale = 1.0f;
 			s.autoReload = true;
+			s.autoDrawOnFire = true;
 			s.easyShoot = true;
 			s.stepInShooting = true;
+			s.gamepadRumble = true;
+			s.rumbleStrength = 80;
 			s.musicVolume = 100;
 			s.sfxVolume = 100;
 			s.voiceVolume = 100;
@@ -565,20 +727,58 @@ bool OverlayUI::processEvent(const SDL_Event *ev) {
 	if (!gInitialized || !ev) {
 		return false;
 	}
+	if (gMenuOpen && gCaptureMode != 0) {
+		if (gCaptureMode == 1 && ev->type == SDL_KEYDOWN && !ev->key.repeat) {
+			if (ev->key.keysym.sym == SDLK_ESCAPE) {
+				gCaptureMode = 0;
+				return true;
+			}
+			if (ev->key.keysym.sym != SDLK_F10) {
+				gCapturedCode = (int)ev->key.keysym.scancode;
+				gCapturedKind = 1;
+				gCaptureCompleted = true;
+				gCaptureMode = 0;
+			}
+			return true;
+		}
+		if (gCaptureMode == 2) {
+			if (ev->type == SDL_KEYDOWN && !ev->key.repeat && ev->key.keysym.sym == SDLK_ESCAPE) {
+				gCaptureMode = 0;
+				return true;
+			}
+			if (ev->type == SDL_CONTROLLERBUTTONDOWN) {
+				gCapturedCode = (int)ev->cbutton.button;
+				gCapturedKind = 2;
+				gCaptureCompleted = true;
+				gCaptureMode = 0;
+				return true;
+			}
+		}
+	}
 	ImGui_ImplSDL2_ProcessEvent(ev);
 	return gMenuOpen;
 }
 
 void OverlayUI::setMenuOpen(bool open) {
 	gMenuOpen = open;
+	if (!open) {
+		gCaptureMode = 0;
+	}
 }
 
 void OverlayUI::toggleMenu() {
 	gMenuOpen = !gMenuOpen;
+	if (!gMenuOpen) {
+		gCaptureMode = 0;
+	}
 }
 
 bool OverlayUI::isMenuOpen() const {
 	return gMenuOpen;
+}
+
+bool OverlayUI::isCapturingInput() const {
+	return gMenuOpen && gCaptureMode != 0;
 }
 
 void OverlayUI::pushToast(const char *text, int kind, float durationSec) {
@@ -613,7 +813,7 @@ void OverlayUI::pushToast(const char *text, int kind, float durationSec) {
 	gToasts.push_back(t);
 }
 
-void OverlayUI::render(GameStub *stub, int &saveSlot, float deltaSec, bool isFullscreen, bool *outToggleFullscreen, bool *outRequestQuit) {
+void OverlayUI::render(GameStub *stub, int &saveSlot, float deltaSec, bool isFullscreen, bool *outToggleFullscreen, bool *outRequestQuit, const OverlayHostCallbacks *host) {
 	if (!gInitialized) {
 		return;
 	}
@@ -633,7 +833,7 @@ void OverlayUI::render(GameStub *stub, int &saveSlot, float deltaSec, bool isFul
 	ImGui::NewFrame();
 
 	renderToasts(deltaSec);
-	renderOptionsMenu(stub, saveSlot, isFullscreen, outToggleFullscreen, outRequestQuit);
+	renderOptionsMenu(stub, saveSlot, isFullscreen, outToggleFullscreen, outRequestQuit, host, this);
 
 	ImGui::Render();
 	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
