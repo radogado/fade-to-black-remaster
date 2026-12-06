@@ -42,7 +42,7 @@ Requires CMake, Ninja, and MinGW-w64 or Visual Studio (SDL2 and zlib are fetched
 ```powershell
 .\scripts\build-desktop.ps1
 ```
-Run with `.\scripts\play-desktop.bat` (or pass `--datapath="C:\path\to\Fade_to_Black"`).
+Run with `.\scripts\play-full-game.bat` (full game with intro cinematics) or `.\scripts\play-quick-start.bat` (skip intro/menu and start immediately in Level 1). Both accept an optional game folder path argument (defaults to `%USERPROFILE%\Downloads\Fade_to_Black`).
 
 ### 2. macOS (Universal Apple Silicon `arm64` + Intel `x86_64` `.app` / `.dmg`)
 Requires Xcode Command Line Tools (`xcode-select --install`) and CMake (`brew install cmake ninja`):

@@ -49,6 +49,8 @@ jobs:
             build-win/Release/f2b-remaster.exe
             build-win/Release/controls.cfg
             build-win/Release/soundfont.sf2
+            scripts/play-full-game.bat
+            scripts/play-quick-start.bat
 
   linux-x64:
     name: Linux x64
