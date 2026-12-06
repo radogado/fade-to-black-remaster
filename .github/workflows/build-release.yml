@@ -1,0 +1,106 @@
+name: Build Multi-Platform Releases
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  macos-universal:
+    name: macOS Universal (.app + .dmg)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: brew install ninja
+      - name: Build Universal macOS .app and .dmg
+        run: |
+          chmod +x scripts/build-macos.sh
+          ./scripts/build-macos.sh --universal --dmg
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FadeToBlackRemaster-macOS-Universal
+          path: build-macos/FadeToBlackRemaster-macOS.dmg
+
+  windows-x64:
+    name: Windows x64 (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download General MIDI SoundFont
+        shell: pwsh
+        run: |
+          if (!(Test-Path assets/soundfont.sf2)) {
+            New-Item -ItemType Directory -Force assets | Out-Null
+            Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/deepin-community/timgm6mb-soundfont/master/TimGM6mb.sf2" -OutFile assets/soundfont.sf2
+          }
+      - name: Configure & Build (MSVC Release)
+        shell: pwsh
+        run: |
+          cmake -S . -B build-win
+          cmake --build build-win --config Release --parallel
+          Copy-Item assets/soundfont.sf2 build-win/Release/soundfont.sf2 -Force
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FadeToBlackRemaster-Windows-x64
+          path: |
+            build-win/Release/f2b-remaster.exe
+            build-win/Release/controls.cfg
+            build-win/Release/soundfont.sf2
+
+  linux-x64:
+    name: Linux x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libsdl2-dev zlib1g-dev libgl1-mesa-dev
+      - name: Download General MIDI SoundFont
+        run: |
+          mkdir -p assets
+          curl -L --fail -o assets/soundfont.sf2 \
+            "https://raw.githubusercontent.com/deepin-community/timgm6mb-soundfont/master/TimGM6mb.sf2"
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux --parallel
+          cp assets/soundfont.sf2 build-linux/soundfont.sf2
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FadeToBlackRemaster-Linux-x64
+          path: |
+            build-linux/f2b-remaster
+            build-linux/controls.cfg
+            build-linux/soundfont.sf2
+
+  web-wasm:
+    name: WebAssembly (WebGL 2.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+      - name: Download General MIDI SoundFont
+        run: |
+          mkdir -p assets
+          curl -L --fail -o assets/soundfont.sf2 \
+            "https://raw.githubusercontent.com/deepin-community/timgm6mb-soundfont/master/TimGM6mb.sf2"
+      - name: Configure & Build WebAssembly
+        run: |
+          emcmake cmake -S . -B build-web -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-web --parallel
+          cp assets/soundfont.sf2 build-web/soundfont.sf2
+      - name: Upload WebAssembly artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FadeToBlackRemaster-WebAssembly
+          path: |
+            build-web/index.html
+            build-web/f2b-remaster.js
+            build-web/f2b-remaster.wasm
+            build-web/soundfont.sf2

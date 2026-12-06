@@ -1,0 +1,40 @@
+# Build directories & compiled binaries
+build/
+build-*/
+out/
+*.o
+*.obj
+*.d
+*.exe
+*.wasm
+*.dmg
+*.app/
+.DS_Store
+Thumbs.db
+diag_*.txt
+
+# Local saves, screenshots, dumped textures & runtime config
+saves/
+mods/
+remaster.cfg
+imgui.ini
+
+# Never commit copyrighted Delphine Software game assets or large SoundFonts
+DATA/
+TEXT/
+VOICE/
+INSTDATA/
+UNIVBE/
+DELPHINE.INI
+TRIGO.DAT
+*.SAV
+*.sav
+*.TGA
+*.tga
+*.CIN
+*.cin
+*.sf2
+*.SF2
+*.bin
+*.cue
+*.chd

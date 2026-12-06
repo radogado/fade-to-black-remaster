@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fade To Black Remaster — WebAssembly / WebGL 2.0</title>
+<style>
+  :root {
+    --bg: #070a10;
+    --panel: #0f1623;
+    --border: #1e314d;
+    --accent: #38bdf8;
+    --accent2: #22d3ee;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --danger: #f87171;
+    --ok: #4ade80;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at top, #0d1829 0%, var(--bg) 70%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 18px;
+    background: rgba(15, 22, 35, 0.9);
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+    flex-wrap: wrap;
+    z-index: 10;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand h1 {
+    font-size: 16px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .badge {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(56, 189, 248, 0.1);
+    color: var(--accent2);
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  button {
+    background: #162236;
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover:not(:disabled) {
+    background: #1f3250;
+    border-color: var(--accent);
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary {
+    background: linear-gradient(135deg, #0284c7, #0891b2);
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  main {
+    flex: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  #canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #000;
+    outline: none;
+  }
+  #launcher {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(7, 10, 16, 0.92);
+    backdrop-filter: blur(8px);
+    padding: 24px;
+    z-index: 20;
+  }
+  #launcher.hidden { display: none; }
+  .card {
+    max-width: 680px;
+    width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 28px;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.65);
+  }
+  .card h2 {
+    font-size: 22px;
+    margin-bottom: 8px;
+    letter-spacing: 0.04em;
+  }
+  .card p {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.55;
+    margin-bottom: 18px;
+  }
+  .dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 28px 20px;
+    text-align: center;
+    background: rgba(7, 10, 16, 0.55);
+    transition: border-color 0.2s, background 0.2s;
+    margin-bottom: 16px;
+  }
+  .dropzone.dragover {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.08);
+  }
+  .dropzone .actions {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+  .status {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #090e18;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    min-height: 40px;
+    margin-bottom: 16px;
+    white-space: pre-wrap;
+  }
+  .status.ok { color: var(--ok); border-color: rgba(74, 222, 128, 0.35); }
+  .status.err { color: var(--danger); border-color: rgba(248, 113, 113, 0.35); }
+  .controls-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 8px 16px;
+    font-size: 12px;
+    color: var(--muted);
+    border-top: 1px solid var(--border);
+    padding-top: 14px;
+  }
+  .controls-grid strong { color: var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Fade To Black</h1>
+    <span class="badge">WebAssembly + WebGL 2.0</span>
+    <span class="badge" id="gamepadBadge">Gamepad: None</span>
+  </div>
+  <div class="toolbar">
+    <button id="btnOptions" class="primary" disabled>Options (F10)</button>
+    <button id="btnControls" disabled>Controls: Modern (F3)</button>
+    <button id="btnFog" disabled>Fog (F1)</button>
+    <button id="btnLight" disabled>Lighting (F2)</button>
+    <button id="btnFullscreen" disabled>Fullscreen</button>
+    <button id="btnBrowseFiles">Browse Game Files</button>
+    <button id="btnClearCache">Clear Cache</button>
+  </div>
+</header>
+
+<main>
+  <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+
+  <div id="launcher">
+    <div class="card">
+      <h2>Load Your PC DOS Copy of <em>Fade to Black</em></h2>
+      <p>
+        Drop your legal PC DOS <strong>Fade to Black</strong> folder (containing <code>DATA/</code>, <code>DELPHINE.INI</code>, <code>TEXT/</code>, <code>VOICE/</code>) or a <code>.zip</code> archive below.
+        Files stay 100% local in your browser's IndexedDB — nothing is uploaded to any server.
+      </p>
+
+      <div class="dropzone" id="dropzone">
+        <div><strong>Drag &amp; drop game folder, .zip archive, or optional .sf2 SoundFont here</strong></div>
+        <div class="actions">
+          <button class="primary" id="btnPickFolder">Select Game Folder</button>
+          <button id="btnPickZip">Select .ZIP Archive</button>
+          <button id="btnPickSf2">Optional .SF2 Music Font</button>
+          <button class="primary" id="btnLaunchCached" style="display:none;">Launch Cached Game</button>
+        </div>
+        <input type="file" id="inputFolder" webkitdirectory directory multiple hidden>
+        <input type="file" id="inputZip" accept=".zip" hidden>
+        <input type="file" id="inputSf2" accept=".sf2" hidden>
+      </div>
+
+      <div class="status" id="status">Initializing WebAssembly runtime...</div>
+
+      <div class="controls-grid">
+        <div><strong>WASD / Left Stick</strong> — Camera-Relative Move / Strafe</div>
+        <div><strong>Mouse / Right Stick</strong> — Click Canvas to Look &amp; Aim</div>
+        <div><strong>LMB / Ctrl</strong> — Shoot (Auto-Reload)</div>
+        <div><strong>RMB / F / Alt</strong> — Draw / Holster Gun</div>
+        <div><strong>E / Space</strong> — Activate / Interact</div>
+        <div><strong>F3</strong> — Toggle Modern / Classic Tank Controls</div>
+        <div><strong>J / I / U / R</strong> — Jump / Inventory / Use / Reload</div>
+        <div><strong>F5 / F9</strong> — Quick Save / Quick Load</div>
+        <div><strong>F10</strong> — Options Menu (Graphics, Audio, Saves, Level Warp)</div>
+        <div><strong>[ / ]</strong> — Live Field of View</div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+const statusEl = document.getElementById('status');
+const launcherEl = document.getElementById('launcher');
+const dropzoneEl = document.getElementById('dropzone');
+const btnLaunchCached = document.getElementById('btnLaunchCached');
+const btnOptions = document.getElementById('btnOptions');
+const btnControls = document.getElementById('btnControls');
+const btnFog = document.getElementById('btnFog');
+const btnLight = document.getElementById('btnLight');
+const btnFullscreen = document.getElementById('btnFullscreen');
+const gamepadBadge = document.getElementById('gamepadBadge');
+
+let runtimeReady = false;
+let gameStarted = false;
+let sf2VirtualPath = '';
+
+function setStatus(msg, cls = '') {
+  statusEl.textContent = msg;
+  statusEl.className = 'status' + (cls ? ' ' + cls : '');
+}
+
+window.addEventListener('gamepadconnected', (e) => {
+  gamepadBadge.textContent = 'Gamepad: ' + e.gamepad.id.slice(0, 22);
+});
+window.addEventListener('gamepaddisconnected', () => {
+  gamepadBadge.textContent = 'Gamepad: None';
+});
+
+function ensureDir(path) {
+  const parts = path.split('/').filter(Boolean);
+  let cur = '';
+  for (const p of parts) {
+    cur += '/' + p;
+    try { FS.mkdir(cur); } catch (_) {}
+  }
+}
+
+function writeVirtualFile(fullPath, uint8Data) {
+  const idx = fullPath.lastIndexOf('/');
+  if (idx > 0) ensureDir(fullPath.slice(0, idx));
+  FS.writeFile(fullPath, uint8Data);
+}
+
+function findGameRoot(dir) {
+  try {
+    const entries = FS.readdir(dir).filter(n => n !== '.' && n !== '..');
+    for (const name of entries) {
+      if (name.toLowerCase() === 'data') {
+        const sub = FS.readdir(dir + '/' + name);
+        if (sub.some(s => s.toLowerCase() === 'player.ini')) return dir;
+      }
+    }
+    for (const name of entries) {
+      const full = dir + '/' + name;
+      const st = FS.stat(full);
+      if (FS.isDir(st.mode)) {
+        const found = findGameRoot(full);
+        if (found) return found;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+function syncIDBFS(populate) {
+  return new Promise((resolve, reject) => {
+    FS.syncfs(populate, (err) => err ? reject(err) : resolve());
+  });
+}
+
+// Lightweight zero-dependency ZIP extractor using browser DecompressionStream('deflate-raw')
+async function extractZipToFS(file, targetRoot) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const dv = new DataView(buf.buffer);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Invalid ZIP archive (EOCD signature not found).');
+  const cdCount = dv.getUint16(eocd + 10, true);
+  let offset = dv.getUint32(eocd + 16, true);
+  const decoder = new TextDecoder();
+  let written = 0;
+
+  for (let i = 0; i < cdCount; i++) {
+    if (dv.getUint32(offset, true) !== 0x02014b50) break;
+    const method = dv.getUint16(offset + 10, true);
+    const compSize = dv.getUint32(offset + 20, true);
+    const nameLen = dv.getUint16(offset + 28, true);
+    const extraLen = dv.getUint16(offset + 30, true);
+    const commentLen = dv.getUint16(offset + 32, true);
+    const localOffset = dv.getUint32(offset + 42, true);
+    const name = decoder.decode(buf.subarray(offset + 46, offset + 46 + nameLen)).replace(/\\/g, '/');
+    offset += 46 + nameLen + extraLen + commentLen;
+
+    if (name.endsWith('/')) continue;
+    const lNameLen = dv.getUint16(localOffset + 26, true);
+    const lExtraLen = dv.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    const compressed = buf.subarray(dataStart, dataStart + compSize);
+
+    let outBytes;
+    if (method === 0) {
+      outBytes = compressed;
+    } else if (method === 8) {
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      writer.write(compressed);
+      writer.close();
+      outBytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+    } else {
+      continue;
+    }
+
+    const cleanName = name.replace(/^\/+/, '');
+    if (cleanName.toLowerCase().endsWith('.sf2')) {
+      sf2VirtualPath = '/gamedata/soundfont.sf2';
+      writeVirtualFile(sf2VirtualPath, outBytes);
+    } else {
+      writeVirtualFile(targetRoot + '/' + cleanName, outBytes);
+    }
+    written++;
+    if (written % 40 === 0) {
+      setStatus(`Extracting ZIP... (${written}/${cdCount} files)`);
+    }
+  }
+  return written;
+}
+
+async function ensureDefaultSoundFont() {
+  if (sf2VirtualPath) return;
+  try {
+    const resp = await fetch('soundfont.sf2');
+    if (resp.ok) {
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      if (bytes.length > 1024) {
+        sf2VirtualPath = '/gamedata/soundfont.sf2';
+        writeVirtualFile(sf2VirtualPath, bytes);
+      }
+    }
+  } catch (_) {}
+}
+
+function resumeWebAudio() {
+  try {
+    if (Module && Module.SDL2 && Module.SDL2.audioContext && Module.SDL2.audioContext.state === 'suspended') {
+      Module.SDL2.audioContext.resume();
+    }
+  } catch (_) {}
+}
+window.addEventListener('pointerdown', resumeWebAudio);
+window.addEventListener('keydown', resumeWebAudio);
+
+async function launchGame() {
+  if (!runtimeReady || gameStarted) return;
+  const root = findGameRoot('/gamedata');
+  if (!root) {
+    setStatus('Could not locate DATA/PLAYER.INI inside provided files. Please select the Fade to Black PC DOS folder or .zip.', 'err');
+    return;
+  }
+  await ensureDefaultSoundFont();
+  setStatus('Launching Fade to Black from ' + root + '...', 'ok');
+  const rc = Module.ccall('f2b_start_browser', 'number', ['string', 'string', 'string'], [root, '/saves', sf2VirtualPath]);
+  if (rc !== 0) {
+    setStatus('Engine failed to initialize (code ' + rc + '). Check browser console for details.', 'err');
+    return;
+  }
+  gameStarted = true;
+  launcherEl.classList.add('hidden');
+  btnOptions.disabled = false;
+  btnControls.disabled = false;
+  btnFog.disabled = false;
+  btnLight.disabled = false;
+  btnFullscreen.disabled = false;
+  handleResize();
+  document.getElementById('canvas').focus();
+}
+
+function handleResize() {
+  if (!gameStarted) return;
+  const canvas = document.getElementById('canvas');
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(320, Math.floor(rect.width * dpr));
+  const h = Math.max(200, Math.floor(rect.height * dpr));
+  Module.ccall('f2b_notify_resize', null, ['number', 'number'], [w, h]);
+}
+window.addEventListener('resize', handleResize);
+
+async function ingestFiles(fileList) {
+  if (!runtimeReady) return;
+  const files = Array.from(fileList);
+  if (files.length === 0) return;
+
+  if (files.length === 1 && files[0].name.toLowerCase().endsWith('.sf2')) {
+    setStatus('Loading SoundFont ' + files[0].name + '...');
+    sf2VirtualPath = '/gamedata/soundfont.sf2';
+    writeVirtualFile(sf2VirtualPath, new Uint8Array(await files[0].arrayBuffer()));
+    await syncIDBFS(false);
+    setStatus('SoundFont cached! Now load your game folder or click Launch Cached Game.', 'ok');
+    if (findGameRoot('/gamedata')) btnLaunchCached.style.display = 'inline-block';
+    return;
+  }
+
+  try {
+    if (files.length === 1 && files[0].name.toLowerCase().endsWith('.zip')) {
+      setStatus('Extracting ' + files[0].name + '...');
+      const count = await extractZipToFS(files[0], '/gamedata');
+      setStatus(`Extracted ${count} files. Persisting to IndexedDB...`);
+    } else {
+      let count = 0;
+      for (const f of files) {
+        const rel = (f.webkitRelativePath || f.name).replace(/\\/g, '/').replace(/^\/+/, '');
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        if (rel.toLowerCase().endsWith('.sf2')) {
+          sf2VirtualPath = '/gamedata/soundfont.sf2';
+          writeVirtualFile(sf2VirtualPath, bytes);
+        } else {
+          writeVirtualFile('/gamedata/' + rel, bytes);
+        }
+        count++;
+        if (count % 40 === 0) setStatus(`Copying files... (${count}/${files.length})`);
+      }
+      setStatus(`Copied ${count} files. Persisting to IndexedDB...`);
+    }
+    await syncIDBFS(false);
+    await launchGame();
+  } catch (err) {
+    setStatus('Error loading files: ' + err.message, 'err');
+  }
+}
+
+async function ingestEntries(entries) {
+  const collected = [];
+  async function walkEntry(entry, prefix) {
+    if (entry.isFile) {
+      await new Promise((resolve, reject) => {
+        entry.file((f) => {
+          collected.push({ rel: prefix + f.name, file: f });
+          resolve();
+        }, reject);
+      });
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      while (true) {
+        const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!batch || batch.length === 0) break;
+        for (const child of batch) {
+          await walkEntry(child, prefix + entry.name + '/');
+        }
+      }
+    }
+  }
+  setStatus('Scanning dropped folder...');
+  for (const e of entries) {
+    if (e) await walkEntry(e, '');
+  }
+  if (collected.length === 0) {
+    setStatus('No files found in dropped folder.', 'err');
+    return;
+  }
+  if (collected.length === 1 && collected[0].rel.toLowerCase().endsWith('.zip')) {
+    await ingestFiles([collected[0].file]);
+    return;
+  }
+  let count = 0;
+  for (const item of collected) {
+    const rel = item.rel.replace(/\\/g, '/').replace(/^\/+/, '');
+    const bytes = new Uint8Array(await item.file.arrayBuffer());
+    if (rel.toLowerCase().endsWith('.sf2')) {
+      sf2VirtualPath = '/gamedata/soundfont.sf2';
+      writeVirtualFile(sf2VirtualPath, bytes);
+    } else {
+      writeVirtualFile('/gamedata/' + rel, bytes);
+    }
+    count++;
+    if (count % 40 === 0) setStatus(`Copying files... (${count}/${collected.length})`);
+  }
+  setStatus(`Loaded ${count} files. Caching in browser...`, 'ok');
+  syncIDBFS(false).catch(() => {});
+  await launchGame();
+}
+
+async function pickFolderModernOrFallback() {
+  if (window.showDirectoryPicker) {
+    try {
+      const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+      const collected = [];
+      async function walkHandle(handle, prefix) {
+        for await (const [name, child] of handle.entries()) {
+          if (child.kind === 'file') {
+            collected.push({ rel: prefix + name, file: await child.getFile() });
+          } else if (child.kind === 'directory') {
+            await walkHandle(child, prefix + name + '/');
+          }
+        }
+      }
+      setStatus(`Scanning folder "${dirHandle.name}"...`);
+      await walkHandle(dirHandle, dirHandle.name + '/');
+      let count = 0;
+      for (const item of collected) {
+        const rel = item.rel.replace(/\\/g, '/').replace(/^\/+/, '');
+        const bytes = new Uint8Array(await item.file.arrayBuffer());
+        if (rel.toLowerCase().endsWith('.sf2')) {
+          sf2VirtualPath = '/gamedata/soundfont.sf2';
+          writeVirtualFile(sf2VirtualPath, bytes);
+        } else {
+          writeVirtualFile('/gamedata/' + rel, bytes);
+        }
+        count++;
+        if (count % 40 === 0) setStatus(`Copying files... (${count}/${collected.length})`);
+      }
+      setStatus(`Loaded ${count} files from "${dirHandle.name}". Caching in browser...`, 'ok');
+      syncIDBFS(false).catch(() => {});
+      await launchGame();
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      // Fall back to webkitdirectory input if File System Access API is blocked
+    }
+  }
+  document.getElementById('inputFolder').click();
+}
+
+async function tryAutoLoadFromLocalServer() {
+  try {
+    const infoResp = await fetch('/api/local-info', { cache: 'no-store' });
+    if (!infoResp.ok) return false;
+    const info = await infoResp.json();
+    if (!info || !info.available) return false;
+
+    const mb = (info.totalBytes / (1024 * 1024)).toFixed(1);
+    setStatus(`Auto-loading local Fade to Black files (${info.fileCount} files, ${mb} MB)...`);
+    const bundleResp = await fetch('/api/local-bundle', { cache: 'no-store' });
+    if (!bundleResp.ok) return false;
+
+    const buf = new Uint8Array(await bundleResp.arrayBuffer());
+    if (buf.length < 8 || buf[0] !== 0x46 || buf[1] !== 0x32 || buf[2] !== 0x42 || buf[3] !== 0x50) {
+      return false;
+    }
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const decoder = new TextDecoder();
+    const count = dv.getUint32(4, true);
+    let off = 8;
+    for (let i = 0; i < count; i++) {
+      const nameLen = dv.getUint32(off, true); off += 4;
+      const rel = decoder.decode(buf.subarray(off, off + nameLen)); off += nameLen;
+      const dataLen = dv.getUint32(off, true); off += 4;
+      const data = buf.subarray(off, off + dataLen); off += dataLen;
+      writeVirtualFile('/gamedata/' + rel, data);
+    }
+    setStatus(`Loaded ${count} local game files. Launching...`, 'ok');
+    syncIDBFS(false).catch(() => {});
+    await launchGame();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+document.getElementById('btnPickFolder').onclick = () => pickFolderModernOrFallback();
+document.getElementById('btnPickZip').onclick = () => document.getElementById('inputZip').click();
+document.getElementById('btnPickSf2').onclick = () => document.getElementById('inputSf2').click();
+document.getElementById('btnBrowseFiles').onclick = () => {
+  if (gameStarted) {
+    if (!confirm('Reload page to browse for different game files?')) return;
+    location.href = location.pathname + '?browse=1';
+  } else {
+    pickFolderModernOrFallback();
+  }
+};
+document.getElementById('inputFolder').onchange = (e) => ingestFiles(e.target.files);
+document.getElementById('inputZip').onchange = (e) => ingestFiles(e.target.files);
+document.getElementById('inputSf2').onchange = (e) => ingestFiles(e.target.files);
+btnLaunchCached.onclick = () => launchGame();
+btnOptions.onclick = () => Module.ccall('f2b_toggle_options', null, [], []);
+btnControls.onclick = () => {
+  const modern = Module.ccall('f2b_toggle_modern_controls', 'number', [], []);
+  btnControls.textContent = modern ? 'Controls: Modern (F3)' : 'Controls: Classic (F3)';
+};
+btnFog.onclick = () => Module.ccall('f2b_toggle_fog', null, [], []);
+btnLight.onclick = () => Module.ccall('f2b_toggle_lighting', null, [], []);
+btnFullscreen.onclick = () => {
+  const c = document.getElementById('canvas');
+  if (c.requestFullscreen) c.requestFullscreen();
+};
+document.getElementById('btnClearCache').onclick = async () => {
+  if (!confirm('Clear cached Fade to Black data and browser saves from IndexedDB?')) return;
+  indexedDB.deleteDatabase('/gamedata');
+  indexedDB.deleteDatabase('/saves');
+  location.href = location.pathname + '?browse=1';
+};
+
+dropzoneEl.addEventListener('dragover', (e) => { e.preventDefault(); dropzoneEl.classList.add('dragover'); });
+dropzoneEl.addEventListener('dragleave', () => dropzoneEl.classList.remove('dragover'));
+dropzoneEl.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  dropzoneEl.classList.remove('dragover');
+  if (e.dataTransfer.items && e.dataTransfer.items.length > 0 && e.dataTransfer.items[0].webkitGetAsEntry) {
+    const entries = [];
+    for (const item of e.dataTransfer.items) {
+      const entry = item.webkitGetAsEntry();
+      if (entry) entries.push(entry);
+    }
+    if (entries.length > 0) {
+      await ingestEntries(entries);
+      return;
+    }
+  }
+  if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+    await ingestFiles(e.dataTransfer.files);
+  }
+});
+
+var Module = {
+  canvas: document.getElementById('canvas'),
+  print: (text) => console.log('[f2b]', text),
+  printErr: (text) => console.warn('[f2b]', text),
+  onRuntimeInitialized: async () => {
+    runtimeReady = true;
+    ensureDir('/gamedata');
+    ensureDir('/saves');
+    FS.mount(IDBFS, {}, '/gamedata');
+    FS.mount(IDBFS, {}, '/saves');
+    const forceBrowse = new URLSearchParams(location.search).get('browse') === '1';
+    try {
+      setStatus('Checking browser IndexedDB cache...');
+      await syncIDBFS(true);
+      try {
+        FS.stat('/gamedata/soundfont.sf2');
+        sf2VirtualPath = '/gamedata/soundfont.sf2';
+      } catch (_) {}
+      const cached = findGameRoot('/gamedata');
+      if (cached) {
+        btnLaunchCached.style.display = 'inline-block';
+        if (!forceBrowse) {
+          setStatus('Cached Fade to Black data found! Auto-launching...', 'ok');
+          await launchGame();
+          return;
+        }
+        setStatus('Cached Fade to Black data found! Click "Launch Cached Game" or select a new folder/ZIP.', 'ok');
+        return;
+      }
+      if (!forceBrowse) {
+        const autoLoaded = await tryAutoLoadFromLocalServer();
+        if (autoLoaded) return;
+      }
+      setStatus('Ready. Drop your Fade to Black PC DOS folder or .zip archive above, or click "Select Game Folder".');
+    } catch (err) {
+      if (!forceBrowse) {
+        const autoLoaded = await tryAutoLoadFromLocalServer();
+        if (autoLoaded) return;
+      }
+      setStatus('Ready (IndexedDB unavailable: ' + err + '). Drop or select your game folder above to play.');
+    }
+  }
+};
+</script>
+<script async src="f2b-remaster.js"></script>
+</body>
+</html>
