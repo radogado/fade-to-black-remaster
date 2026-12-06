@@ -78,10 +78,15 @@ void Game::drawString(int x, int y, const char *str, int font, int color) {
 			break;
 		default:
 			chr -= 33;
-			assert(chr >= 0 && chr < kFontGlyphsCount);
-			spr = &ft->glyphs[chr];
-			drawChar(chrX, chrY + ft->h - spr->h, spr, color);
-			chrX += spr->w + ft->spacing;
+			if (chr >= 0 && chr < kFontGlyphsCount) {
+				spr = &ft->glyphs[chr];
+				if (spr->data) {
+					drawChar(chrX, chrY + ft->h - spr->h, spr, color);
+					chrX += spr->w + ft->spacing;
+				} else {
+					chrX += ft->w;
+				}
+			}
 			break;
 		}
 	}
@@ -117,8 +122,11 @@ int Game::getStringRect(const char *str, int font, int *w, int *h) {
 			break;
 		default:
 			chr -= 33;
-			assert(chr >= 0 && chr < kFontGlyphsCount);
-			chrWidth += ft->glyphs[chr].w + ft->spacing;
+			if (chr >= 0 && chr < kFontGlyphsCount && ft->glyphs[chr].data) {
+				chrWidth += ft->glyphs[chr].w + ft->spacing;
+			} else {
+				chrWidth += ft->w;
+			}
 			break;
 		}
 	}

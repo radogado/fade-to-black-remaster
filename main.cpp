@@ -1037,6 +1037,20 @@ static void appFrame(void *userdata) {
 		if (app->stub->popNeedsBrowserSync()) {
 			syncBrowserSaves();
 		}
+		{
+			const int menuAct = app->stub->popMenuHostAction();
+			if (menuAct == 1) {
+				app->overlay.setMenuOpen(true);
+				setPointerLock(app, false);
+				app->rightMouseDrag = false;
+			} else if (menuAct == 2) {
+#ifdef __EMSCRIPTEN__
+				app->overlay.pushToast("Close browser tab to exit", kToastInfo);
+#else
+				app->quitGame = true;
+#endif
+			}
+		}
 		if (steps > 0) {
 			float rLow = 0.0f, rHigh = 0.0f;
 			int rMs = 0;

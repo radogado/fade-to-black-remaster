@@ -80,6 +80,7 @@ struct RemasterSettings {
 	bool subtitles;
 	// QoL
 	bool autoSaveOnLevel;
+	int skillLevel;         // 0 = Easy, 1 = Normal, 2 = Hard
 	// Read-only telemetry
 	int currentLevel;
 	int fps;
@@ -120,6 +121,7 @@ struct GameStub {
 	virtual bool hasQuickSave(int slot) = 0;
 	virtual bool popToast(char *buf, int bufSize, int *outKind) = 0;
 	virtual bool popNeedsBrowserSync() = 0;
+	virtual int popMenuHostAction() = 0;
 	virtual void loadRemasterConfig() = 0;
 	virtual void saveRemasterConfig() = 0;
 	virtual int dumpLevelTextures() = 0;

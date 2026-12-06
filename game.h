@@ -465,6 +465,13 @@ struct GameParams {
 	uint32_t cheats;
 };
 
+enum {
+	kMenuActionNone = 0,
+	kMenuActionOpenOptions,
+	kMenuActionRestartLevel,
+	kMenuActionQuit,
+};
+
 struct Game {
 	typedef int (Game::*OpcodeProc)(int argc, int32_t *argv);
 	typedef bool (Game::*CollisionSlotCallbackType1)(CellMap *cell);
@@ -670,6 +677,8 @@ struct Game {
 	float _rumbleLow;
 	float _rumbleHigh;
 	int _rumbleMs;
+	int _menuRequestAction;
+	bool _menuDifficultyChanged;
 	void triggerRumble(float low, float high, int durationMs) {
 		if (low > _rumbleLow) _rumbleLow = low;
 		if (high > _rumbleHigh) _rumbleHigh = high;

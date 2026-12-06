@@ -144,6 +144,8 @@ struct GameStub_F2B : GameStub {
 	bool _autoSaveOnLevel;
 	bool _pendingAutoSave;
 	int _pendingWarpLevel;
+	bool _pendingRestartToast;
+	int _pendingMenuHostAction;
 	bool _needsBrowserSync;
 	std::deque<ToastEntry> _toastQueue;
 
@@ -166,6 +168,8 @@ struct GameStub_F2B : GameStub {
 		_autoSaveOnLevel = true;
 		_pendingAutoSave = false;
 		_pendingWarpLevel = -1;
+		_pendingRestartToast = false;
+		_pendingMenuHostAction = 0;
 		_needsBrowserSync = false;
 	}
 
@@ -544,7 +548,9 @@ struct GameStub_F2B : GameStub {
 	virtual void doTick(unsigned int ticks) {
 		if (_pendingWarpLevel >= 0 && _pendingWarpLevel < 13) {
 			const int targetLevel = _pendingWarpLevel;
+			const bool wasRestart = _pendingRestartToast;
 			_pendingWarpLevel = -1;
+			_pendingRestartToast = false;
 			_g->_cut.unload();
 			_g->_cut._numToPlay = -1;
 			_g->_changeLevel = false;
@@ -554,7 +560,7 @@ struct GameStub_F2B : GameStub {
 			setState(kStateGame);
 			_nextState = kStateGame;
 			char msg[96];
-			snprintf(msg, sizeof(msg), "Warped to Level %s", kLevelDisplayNames[targetLevel]);
+			snprintf(msg, sizeof(msg), wasRestart ? "Restarted Level %s" : "Warped to Level %s", kLevelDisplayNames[targetLevel]);
 			pushToast(msg, kToastSuccess);
 		}
 		if (_nextState != _state) {
@@ -635,7 +641,27 @@ struct GameStub_F2B : GameStub {
 			break;
 		case kStateMenu:
 			if (!_g->doMenu()) {
+				const int req = _g->_menuRequestAction;
+				_g->_menuRequestAction = kMenuActionNone;
+				if (req == kMenuActionOpenOptions) {
+					_pendingMenuHostAction = 1;
+				} else if (req == kMenuActionRestartLevel) {
+					if (_g->_level >= 0 && _g->_level < 13) {
+						_pendingWarpLevel = _g->_level;
+						_pendingRestartToast = true;
+					}
+				} else if (req == kMenuActionQuit) {
+					_pendingMenuHostAction = 2;
+				} else {
+					_needsBrowserSync = true;
+				}
 				_nextState = kStateGame;
+			}
+			if (_g->_menuDifficultyChanged) {
+				_g->_menuDifficultyChanged = false;
+				saveRemasterConfig();
+				static const char *kDiffNames[3] = { "Difficulty: Easy", "Difficulty: Normal", "Difficulty: Hard" };
+				pushToast(kDiffNames[CLIP(_g->_skillLevel, 0, 2)], kToastInfo);
 			}
 			if (_g->inp.escapeKey) {
 				_g->inp.escapeKey = false;
@@ -771,6 +797,7 @@ struct GameStub_F2B : GameStub {
 		out->voiceVolume = (_g->_snd._mix._voiceVolume * 100 + kDefaultVolume / 2) / kDefaultVolume;
 		out->subtitles = _g->_params.subtitles;
 		out->autoSaveOnLevel = _autoSaveOnLevel;
+		out->skillLevel = CLIP(_g->_skillLevel, 0, 2);
 		out->currentLevel = _g->_level;
 		out->fps = _render->_framesPerSec;
 		out->inGameplay = (_state == kStateGame);
@@ -808,6 +835,7 @@ struct GameStub_F2B : GameStub {
 		_g->_snd._mix.setVoiceVolume(vVol);
 		_g->_params.subtitles = in->subtitles;
 		_autoSaveOnLevel = in->autoSaveOnLevel;
+		_g->_skillLevel = CLIP(in->skillLevel, 0, 2);
 	}
 	virtual void warpToLevel(int levelNum) {
 		if (levelNum >= 0 && levelNum < 13) {
@@ -837,6 +865,11 @@ struct GameStub_F2B : GameStub {
 		const bool v = _needsBrowserSync;
 		_needsBrowserSync = false;
 		return v;
+	}
+	virtual int popMenuHostAction() {
+		const int act = _pendingMenuHostAction;
+		_pendingMenuHostAction = 0;
+		return act;
 	}
 	virtual void loadRemasterConfig() {
 		if (!_render || !_g || !g_fileSavePath || !g_fileSavePath[0]) return;
@@ -890,6 +923,7 @@ struct GameStub_F2B : GameStub {
 			else if (k == "voiceVolume") s.voiceVolume = atoi(v.c_str());
 			else if (k == "subtitles") s.subtitles = atoi(v.c_str()) != 0;
 			else if (k == "autoSaveOnLevel") s.autoSaveOnLevel = atoi(v.c_str()) != 0;
+			else if (k == "skillLevel") s.skillLevel = atoi(v.c_str());
 		}
 		applySettings(&s);
 		if (_fov > 0) {
@@ -929,7 +963,8 @@ struct GameStub_F2B : GameStub {
 			"sfxVolume=%d\n"
 			"voiceVolume=%d\n"
 			"subtitles=%d\n"
-			"autoSaveOnLevel=%d\n",
+			"autoSaveOnLevel=%d\n"
+			"skillLevel=%d\n",
 			s.shadingMode,
 			s.videoFilter,
 			s.linearTextures ? 1 : 0,
@@ -951,7 +986,8 @@ struct GameStub_F2B : GameStub {
 			s.sfxVolume,
 			s.voiceVolume,
 			s.subtitles ? 1 : 0,
-			s.autoSaveOnLevel ? 1 : 0
+			s.autoSaveOnLevel ? 1 : 0,
+			s.skillLevel
 		);
 		if (len > 0) {
 			fwrite(buf, 1, (size_t)len, fp);

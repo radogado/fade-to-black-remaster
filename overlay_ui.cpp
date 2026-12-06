@@ -558,8 +558,19 @@ static void renderOptionsMenu(GameStub *stub, int &saveSlot, bool isFullscreen, 
 					if (!slotExists) ImGui::EndDisabled();
 
 					ImGui::Spacing();
-					ImGui::TextColored(ImVec4(0.65f, 0.78f, 0.92f, 1.0f), "Level Select / Warp");
+					ImGui::TextColored(ImVec4(0.65f, 0.78f, 0.92f, 1.0f), "Difficulty & Level Select");
 					ImGui::Separator();
+					static const char *kDiffItems[3] = { "Easy", "Normal", "Hard" };
+					ImGui::SetNextItemWidth(160.0f * sc);
+					ImGui::Combo("Difficulty", &s.skillLevel, kDiffItems, 3);
+					ImGui::SameLine();
+					if (s.currentLevel >= 0 && s.currentLevel < 13) {
+						if (ImGui::Button("Restart Current Level")) {
+							stub->warpToLevel(s.currentLevel);
+							openFlag = false;
+						}
+					}
+					ImGui::Spacing();
 					ImGui::SetNextItemWidth(-140.0f * sc);
 					ImGui::Combo("##warp_level", &gSelectedWarpLevel, kLevelNames, 13);
 					ImGui::SameLine();
@@ -643,6 +654,7 @@ static void renderOptionsMenu(GameStub *stub, int &saveSlot, bool isFullscreen, 
 			s.voiceVolume = 100;
 			s.subtitles = true;
 			s.autoSaveOnLevel = true;
+			s.skillLevel = 1;
 		}
 #ifndef __EMSCRIPTEN__
 		ImGui::SameLine();

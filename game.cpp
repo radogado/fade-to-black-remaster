@@ -72,6 +72,8 @@ Game::Game(Render *render, const GameParams *params)
 	_rumbleLow = 0.0f;
 	_rumbleHigh = 0.0f;
 	_rumbleMs = 0;
+	_menuRequestAction = kMenuActionNone;
+	_menuDifficultyChanged = false;
 
 	_sceneReady = false;
 	_camCut = true;
