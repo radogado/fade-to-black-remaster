@@ -15,10 +15,14 @@
 #include "intern.h"
 
 #ifdef _MSC_VER
+#include <malloc.h>
 #define strcasecmp _stricmp
 #define strncasecmp _strnicmp
 #ifndef strdup
 #define strdup _strdup
+#endif
+#ifndef alloca
+#define alloca _alloca
 #endif
 #else
 #include <strings.h>
