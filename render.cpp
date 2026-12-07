@@ -96,6 +96,14 @@ struct Mat4 {
 		res.m[14] = -(2.0f * f * n) / (f - n);
 		return res;
 	}
+
+	bool operator==(const Mat4 &o) const {
+		return memcmp(m, o.m, sizeof(m)) == 0;
+	}
+
+	bool operator!=(const Mat4 &o) const {
+		return !(*this == o);
+	}
 };
 
 struct GpuVertex {
@@ -234,11 +242,30 @@ void main() {
 }
 )";
 
+struct DrawCmd {
+	size_t firstVert;
+	size_t vertCount;
+	GLenum mode;
+	bool useTex;
+	GLuint texId;
+	int lightMode;
+	bool useFog;
+	bool allowDynLights;
+	bool ignoreDepth;
+	int videoFilter;
+	float overlayTexHeight;
+	float pointSize;
+	Mat4 projection;
+	Mat4 modelView;
+};
+
 struct GLState {
+	static const int kVboRingCount = 3;
 	GLuint program = 0;
-	GLuint vao = 0;
-	GLuint vbo = 0;
-	size_t vboCapacity = 0;
+	GLuint vaos[kVboRingCount] = { 0, 0, 0 };
+	GLuint vbos[kVboRingCount] = { 0, 0, 0 };
+	size_t vboCapacities[kVboRingCount] = { 0, 0, 0 };
+	int vboRingIdx = 0;
 
 	GLint locProjection = -1;
 	GLint locModelView = -1;
@@ -274,8 +301,13 @@ struct GLState {
 	bool projFogAllowed = false;
 	bool projLightingAllowed = false;
 	bool projDynLightsAllowed = false;
+	bool ignoreDepth = false;
+	int curVideoFilter = 0;
+	float curOverlayTexHeight = 200.0f;
 	float curColor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	std::vector<GpuVertex> scratchVerts;
+	std::vector<GpuVertex> frameVerts;
+	std::vector<DrawCmd> drawCmds;
 
 	static GLuint compileShader(GLenum type, const char *body) {
 #ifdef F2B_GL_ES3
@@ -332,22 +364,26 @@ struct GLState {
 		locVideoFilter      = glGetUniformLocation(program, "uVideoFilter");
 		locOverlayTexHeight = glGetUniformLocation(program, "uOverlayTexHeight");
 
-		glGenVertexArrays(1, &vao);
-		glBindVertexArray(vao);
-		glGenBuffers(1, &vbo);
-		glBindBuffer(GL_ARRAY_BUFFER, vbo);
-		vboCapacity = 4096;
-		glBufferData(GL_ARRAY_BUFFER, vboCapacity * sizeof(GpuVertex), nullptr, GL_DYNAMIC_DRAW);
-
 		const GLsizei stride = (GLsizei)sizeof(GpuVertex);
-		glEnableVertexAttribArray(0);
-		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (const void *)0);
-		glEnableVertexAttribArray(1);
-		glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (const void *)(3 * sizeof(float)));
-		glEnableVertexAttribArray(2);
-		glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (const void *)(6 * sizeof(float)));
-		glEnableVertexAttribArray(3);
-		glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride, (const void *)(8 * sizeof(float)));
+		glGenVertexArrays(kVboRingCount, vaos);
+		glGenBuffers(kVboRingCount, vbos);
+		for (int i = 0; i < kVboRingCount; ++i) {
+			glBindVertexArray(vaos[i]);
+			glBindBuffer(GL_ARRAY_BUFFER, vbos[i]);
+			vboCapacities[i] = 16384;
+			glBufferData(GL_ARRAY_BUFFER, vboCapacities[i] * sizeof(GpuVertex), nullptr, GL_STREAM_DRAW);
+			glEnableVertexAttribArray(0);
+			glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (const void *)0);
+			glEnableVertexAttribArray(1);
+			glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (const void *)(3 * sizeof(float)));
+			glEnableVertexAttribArray(2);
+			glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (const void *)(6 * sizeof(float)));
+			glEnableVertexAttribArray(3);
+			glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride, (const void *)(8 * sizeof(float)));
+		}
+		vboRingIdx = 0;
+		frameVerts.reserve(16384);
+		drawCmds.reserve(512);
 
 		glUseProgram(program);
 		glUniform1i(locTexture, 0);
@@ -361,8 +397,13 @@ struct GLState {
 	}
 
 	void shutdown() {
-		if (vbo) { glDeleteBuffers(1, &vbo); vbo = 0; }
-		if (vao) { glDeleteVertexArrays(1, &vao); vao = 0; }
+		frameVerts.clear();
+		drawCmds.clear();
+		for (int i = 0; i < kVboRingCount; ++i) {
+			if (vbos[i]) { glDeleteBuffers(1, &vbos[i]); vbos[i] = 0; }
+			if (vaos[i]) { glDeleteVertexArrays(1, &vaos[i]); vaos[i] = 0; }
+			vboCapacities[i] = 0;
+		}
 		if (program) { glDeleteProgram(program); program = 0; }
 	}
 
@@ -398,32 +439,159 @@ struct GLState {
 	void drawPrimitives(GLenum mode, const GpuVertex *verts, size_t count, bool useTex, GLuint texId, int lightMode, bool useFog, float pointSize = 1.0f) {
 		if (count == 0) return;
 
+		const size_t firstVert = frameVerts.size();
+		frameVerts.insert(frameVerts.end(), verts, verts + count);
+
+		if (!drawCmds.empty()) {
+			DrawCmd &last = drawCmds.back();
+			if (last.mode == mode &&
+			    last.useTex == useTex &&
+			    (!useTex || last.texId == texId) &&
+			    last.lightMode == lightMode &&
+			    last.useFog == useFog &&
+			    last.allowDynLights == projDynLightsAllowed &&
+			    last.ignoreDepth == ignoreDepth &&
+			    last.videoFilter == curVideoFilter &&
+			    (curVideoFilter == 0 || last.overlayTexHeight == curOverlayTexHeight) &&
+			    (mode != GL_POINTS || last.pointSize == pointSize) &&
+			    last.projection == projection &&
+			    last.modelView == modelView) {
+				last.vertCount += count;
+				return;
+			}
+		}
+
+		DrawCmd cmd;
+		cmd.firstVert = firstVert;
+		cmd.vertCount = count;
+		cmd.mode = mode;
+		cmd.useTex = useTex;
+		cmd.texId = useTex ? texId : 0;
+		cmd.lightMode = lightMode;
+		cmd.useFog = useFog;
+		cmd.allowDynLights = projDynLightsAllowed;
+		cmd.ignoreDepth = ignoreDepth;
+		cmd.videoFilter = curVideoFilter;
+		cmd.overlayTexHeight = curOverlayTexHeight;
+		cmd.pointSize = pointSize;
+		cmd.projection = projection;
+		cmd.modelView = modelView;
+		drawCmds.push_back(cmd);
+	}
+
+	void flushFrame() {
+		if (drawCmds.empty() || frameVerts.empty()) {
+			frameVerts.clear();
+			drawCmds.clear();
+			return;
+		}
+
+		const int ring = vboRingIdx;
+		vboRingIdx = (vboRingIdx + 1) % kVboRingCount;
+
 		glUseProgram(program);
-		glBindVertexArray(vao);
-		glBindBuffer(GL_ARRAY_BUFFER, vbo);
+		glBindVertexArray(vaos[ring]);
+		glBindBuffer(GL_ARRAY_BUFFER, vbos[ring]);
 
-		if (count > vboCapacity) {
-			vboCapacity = count * 2;
-			glBufferData(GL_ARRAY_BUFFER, vboCapacity * sizeof(GpuVertex), nullptr, GL_DYNAMIC_DRAW);
+		const size_t totalVerts = frameVerts.size();
+		if (totalVerts > vboCapacities[ring]) {
+			while (vboCapacities[ring] < totalVerts) {
+				vboCapacities[ring] = vboCapacities[ring] ? vboCapacities[ring] * 2 : 16384;
+			}
 		}
-		glBufferSubData(GL_ARRAY_BUFFER, 0, count * sizeof(GpuVertex), verts);
+		// Single orphan + upload for the entire batch (avoids GL-on-Metal per-draw VBO stalls)
+		glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(vboCapacities[ring] * sizeof(GpuVertex)), nullptr, GL_STREAM_DRAW);
+		glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)(totalVerts * sizeof(GpuVertex)), frameVerts.data());
 
-		glUniformMatrix4fv(locProjection, 1, GL_FALSE, projection.m);
-		glUniformMatrix4fv(locModelView, 1, GL_FALSE, modelView.m);
-		glUniform1f(locPointSize, pointSize);
-		glUniform1i(locUseTexture, useTex ? 1 : 0);
-		glUniform1i(locUseLighting, lightMode);
-		glUniform1i(locUseFog, useFog ? 1 : 0);
-		glUniform1i(locAllowDynLights, projDynLightsAllowed ? 1 : 0);
-		if (projDynLightsAllowed && !dynLightsUploaded) {
-			uploadDynamicLightsForView();
+		bool hasProj = false;
+		bool hasMV = false;
+		Mat4 curProj;
+		Mat4 curMV;
+		int curUseTex = -1;
+		GLuint curTexId = 0;
+		int curLightMode = -1;
+		int curUseFog = -1;
+		int curAllowDyn = -1;
+		int curVidFilter = -1;
+		float curOvlH = -1.0f;
+		float curPtSize = -1.0f;
+		int curDepthIgnore = -1;
+
+		glActiveTexture(GL_TEXTURE0);
+
+		for (size_t i = 0; i < drawCmds.size(); ++i) {
+			const DrawCmd &cmd = drawCmds[i];
+			const int dIgnore = cmd.ignoreDepth ? 1 : 0;
+			if (dIgnore != curDepthIgnore) {
+				if (cmd.ignoreDepth) {
+					glDisable(GL_DEPTH_TEST);
+				} else {
+					glEnable(GL_DEPTH_TEST);
+				}
+				curDepthIgnore = dIgnore;
+			}
+			if (!hasProj || cmd.projection != curProj) {
+				glUniformMatrix4fv(locProjection, 1, GL_FALSE, cmd.projection.m);
+				curProj = cmd.projection;
+				hasProj = true;
+			}
+			if (!hasMV || cmd.modelView != curMV) {
+				glUniformMatrix4fv(locModelView, 1, GL_FALSE, cmd.modelView.m);
+				curMV = cmd.modelView;
+				hasMV = true;
+			}
+			if (cmd.pointSize != curPtSize) {
+				glUniform1f(locPointSize, cmd.pointSize);
+				curPtSize = cmd.pointSize;
+			}
+			const int uTex = cmd.useTex ? 1 : 0;
+			if (uTex != curUseTex) {
+				glUniform1i(locUseTexture, uTex);
+				curUseTex = uTex;
+			}
+			if (cmd.lightMode != curLightMode) {
+				glUniform1i(locUseLighting, cmd.lightMode);
+				curLightMode = cmd.lightMode;
+			}
+			const int uFog = cmd.useFog ? 1 : 0;
+			if (uFog != curUseFog) {
+				glUniform1i(locUseFog, uFog);
+				curUseFog = uFog;
+			}
+			const int uDyn = cmd.allowDynLights ? 1 : 0;
+			if (uDyn != curAllowDyn) {
+				glUniform1i(locAllowDynLights, uDyn);
+				curAllowDyn = uDyn;
+			}
+			if (cmd.allowDynLights && !dynLightsUploaded) {
+				uploadDynamicLightsForView();
+			}
+			if (cmd.videoFilter != curVidFilter) {
+				glUniform1i(locVideoFilter, cmd.videoFilter);
+				curVidFilter = cmd.videoFilter;
+			}
+			if (cmd.videoFilter != 0 && cmd.overlayTexHeight != curOvlH) {
+				glUniform1f(locOverlayTexHeight, cmd.overlayTexHeight);
+				curOvlH = cmd.overlayTexHeight;
+			}
+			if (cmd.useTex && cmd.texId != curTexId) {
+				glBindTexture(GL_TEXTURE_2D, cmd.texId);
+				curTexId = cmd.texId;
+			}
+			glDrawArrays(cmd.mode, (GLint)cmd.firstVert, (GLsizei)cmd.vertCount);
 		}
 
-		if (useTex) {
-			glActiveTexture(GL_TEXTURE0);
-			glBindTexture(GL_TEXTURE_2D, texId);
+		// Sync GL_DEPTH_TEST back to current logical state
+		if ((ignoreDepth ? 1 : 0) != curDepthIgnore) {
+			if (ignoreDepth) {
+				glDisable(GL_DEPTH_TEST);
+			} else {
+				glEnable(GL_DEPTH_TEST);
+			}
 		}
-		glDrawArrays(mode, 0, (GLsizei)count);
+
+		frameVerts.clear();
+		drawCmds.clear();
 	}
 };
 
@@ -576,6 +744,7 @@ Render::~Render() {
 }
 
 void Render::flushCachedTextures() {
+	_gl.flushFrame();
 	_textureCache.flush();
 	_overlay.tex = 0;
 }
@@ -617,6 +786,9 @@ void Render::setCameraPitchF(float yawDegrees) {
 }
 
 void Render::clearDynamicLights() {
+	if (!_gl.drawCmds.empty()) {
+		_gl.flushFrame();
+	}
 	_gl.dynLightCount = 0;
 	_gl.dynLightsUploaded = false;
 }
@@ -624,6 +796,9 @@ void Render::clearDynamicLights() {
 void Render::addDynamicLight(float x, float y, float z, float r, float g, float b, float radius) {
 	if (_gl.dynLightCount >= GLState::kMaxDynLights) {
 		return;
+	}
+	if (!_gl.drawCmds.empty()) {
+		_gl.flushFrame();
 	}
 	const int idx = _gl.dynLightCount++;
 	_gl.dynLightWorldPos[idx * 4 + 0] = x;
@@ -664,6 +839,7 @@ void Render::prepareTextureRgb(const uint8_t *data, int w, int h, int16_t texKey
 }
 
 void Render::releaseTexture(int16_t texKey) {
+	_gl.flushFrame();
 	_textureCache.releaseTexture(texKey);
 }
 
@@ -683,6 +859,7 @@ void Render::setVideoFilter(int mode) {
 }
 
 void Render::setLinearTextures(bool linear) {
+	_gl.flushFrame();
 	_linearTextures = linear;
 	_textureCache.setLinearFilter(linear);
 }
@@ -861,6 +1038,9 @@ void Render::drawRectangleRGBA(int x, int y, int w, int h, uint8_t r, uint8_t g,
 }
 
 void Render::copyToOverlay(int x, int y, int w, int h, const uint8_t *data, bool rgb, const uint8_t *pal) {
+	if (_overlay.tex && !_gl.drawCmds.empty()) {
+		_gl.flushFrame();
+	}
 	_overlay.x = x;
 	_overlay.y = y;
 	_overlay.w = w;
@@ -874,14 +1054,8 @@ void Render::copyToOverlay(int x, int y, int w, int h, const uint8_t *data, bool
 }
 
 void Render::setIgnoreDepth(bool ignoreDepth) {
-	if (_drawObjectIgnoreDepth != ignoreDepth) {
-		if (ignoreDepth) {
-			glDisable(GL_DEPTH_TEST);
-		} else {
-			glEnable(GL_DEPTH_TEST);
-		}
-		_drawObjectIgnoreDepth = ignoreDepth;
-	}
+	_drawObjectIgnoreDepth = ignoreDepth;
+	_gl.ignoreDepth = ignoreDepth;
 }
 
 void Render::beginObjectDraw(int x, int y, int z, int ry, int shift) {
@@ -914,6 +1088,7 @@ void Render::setOverlayBlendColor(int r, int g, int b) {
 void Render::resizeOverlay(int w, int h, bool rgb, int displayWidth, int displayHeight) {
 	if (w != _overlay.w || h != _overlay.h || rgb != _overlay.rgbTex) {
 		if (_overlay.tex) {
+			_gl.flushFrame();
 			_textureCache.destroyTexture(_overlay.tex);
 			_overlay.tex = 0;
 		}
@@ -952,6 +1127,7 @@ void Render::setPalette(const uint8_t *pal, int offset, int count) {
 }
 
 void Render::clearScreen() {
+	_gl.flushFrame();
 	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	if (_viewport.changed) {
@@ -1014,6 +1190,9 @@ void Render::setupProjection(int mode) {
 	}
 
 	case kProjGame: {
+		if (!_gl.drawCmds.empty()) {
+			_gl.flushFrame();
+		}
 		Mat4 proj;
 		if (_fov != 0.0f) {
 			const float h = -tanf(_fov * 0.5f) * 7.5f;
@@ -1070,11 +1249,10 @@ void Render::drawOverlay() {
 			glBindTexture(GL_TEXTURE_2D, _overlay.tex->id);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-			glUseProgram(_gl.program);
-			glUniform1i(_gl.locVideoFilter, _videoFilter);
-			glUniform1f(_gl.locOverlayTexHeight, (float)_overlay.h);
+			_gl.curVideoFilter = _videoFilter;
+			_gl.curOverlayTexHeight = (float)_overlay.h;
 			emitQuadTex2i(-1, _overlay.y, 2, _overlay.h, uv, _overlay.tex->id, false);
-			glUniform1i(_gl.locVideoFilter, 0);
+			_gl.curVideoFilter = 0;
 		}
 		if (hasOverlayColor) {
 			_gl.setColor4ub((uint8_t)_overlay.r, (uint8_t)_overlay.g, (uint8_t)_overlay.b, 191);
@@ -1083,6 +1261,8 @@ void Render::drawOverlay() {
 		}
 		setIgnoreDepth(prevIgnoreDepth);
 	}
+
+	_gl.flushFrame();
 
 	++_framesCount;
 	if ((_framesCount & 31) == 0) {
@@ -1096,6 +1276,7 @@ void Render::drawOverlay() {
 }
 
 const uint8_t *Render::captureScreen(int *w, int *h) {
+	_gl.flushFrame();
 	if (!_screenshotBuf) {
 		_screenshotBuf = (uint8_t *)calloc(_w * _h, 4);
 	}
