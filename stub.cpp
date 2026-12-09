@@ -195,6 +195,9 @@ struct GameStub_F2B : GameStub {
 				_g->displayPsxLevelLoadingScreen();
 			}
 			break;
+		case kStateInventory:
+			_g->closeInventory();
+			break;
 		case kStateCabinet:
 			_g->finiCabinet();
 			break;
@@ -208,6 +211,11 @@ struct GameStub_F2B : GameStub {
 		// init
 		switch (state) {
 		case kStateCutscene:
+			if (_g->_changeLevel || _g->_endGame) {
+				_g->_snd._mix.stopXmi();
+			} else {
+				_g->_snd._mix.silenceMusicNotes();
+			}
 			if (!_g->_cut.load(_g->_cut._numToPlay)) {
 				_g->_cut.changeToNext();
 				if (_g->_cut._numToPlay < 0) {
@@ -629,7 +637,6 @@ struct GameStub_F2B : GameStub {
 			if (_g->inp.inventoryKey || _g->inp.escapeKey) {
 				_g->inp.inventoryKey = false;
 				_g->inp.escapeKey = false;
-				_g->closeInventory();
 				_nextState = kStateGame;
 			}
 			break;

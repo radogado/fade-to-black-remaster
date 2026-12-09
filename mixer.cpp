@@ -576,6 +576,14 @@ void Mixer::stopXmi() {
 	_xmiPlayer->unload();
 }
 
+void Mixer::silenceMusicNotes() {
+	if (!_xmiPlayer) {
+		return;
+	}
+	MixerLock ml(_lock);
+	_xmiPlayer->pauseNotes();
+}
+
 bool Mixer::playExternalMusic(const char *trackName) {
 	ModMusicStream *stream = modOpenMusicOverride(trackName, _rate > 0 ? _rate : 22050);
 	if (!stream) {
@@ -627,6 +635,7 @@ void Mixer::mixBuf(int16_t *buf, int len) {
 	} else if (!_queue && _xmiPlayer) {
 		_xmiPlayer->readSamples(buf, len);
 	} else if (_queue && _queue->size >= _queue->preloadSize) {
+		const int cutVol = (_soundVolume > _voiceVolume) ? _soundVolume : _voiceVolume;
 		MixerQueueList *mql = _queue->head;
 		switch (_queue->type) {
 		case kMixerQueueType_D16:
@@ -644,8 +653,8 @@ void Mixer::mixBuf(int16_t *buf, int len) {
 					mql = next;
 					_queue->head = mql;
 				}
-				mix(&buf[i + 0], sample, _musicVolume);
-				mix(&buf[i + 1], sample, _musicVolume);
+				mix(&buf[i + 0], sample, cutVol);
+				mix(&buf[i + 1], sample, cutVol);
 			}
 			break;
 		case kMixerQueueType_XA:
@@ -666,11 +675,11 @@ void Mixer::mixBuf(int16_t *buf, int len) {
 				assert(pos >= 0 && pos + 1 < _queue->xaDecoder._samplesSize);
 				const int j = pos + 2;
 				if (j == 0 || j >= _queue->xaDecoder._samplesSize) {
-					mix(&buf[i + 0], _queue->xaDecoder._samples[pos + 0], _musicVolume);
-					mix(&buf[i + 1], _queue->xaDecoder._samples[pos + 1], _musicVolume);
+					mix(&buf[i + 0], _queue->xaDecoder._samples[pos + 0], cutVol);
+					mix(&buf[i + 1], _queue->xaDecoder._samples[pos + 1], cutVol);
 				} else {
-					mix(&buf[i + 0], lerpS16(_queue->xaDecoder._samples[pos + 0], _queue->xaDecoder._samples[j + 0], _queue->xaOffset), _musicVolume);
-					mix(&buf[i + 1], lerpS16(_queue->xaDecoder._samples[pos + 1], _queue->xaDecoder._samples[j + 1], _queue->xaOffset), _musicVolume);
+					mix(&buf[i + 0], lerpS16(_queue->xaDecoder._samples[pos + 0], _queue->xaDecoder._samples[j + 0], _queue->xaOffset), cutVol);
+					mix(&buf[i + 1], lerpS16(_queue->xaDecoder._samples[pos + 1], _queue->xaDecoder._samples[j + 1], _queue->xaOffset), cutVol);
 				}
 				_queue->xaOffset += _queue->xaStep;
 			}

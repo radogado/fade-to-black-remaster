@@ -109,8 +109,10 @@ void Game::finiMenu() {
 		free(_saveLoadSlots[i].screenshotData);
 		memset(&_saveLoadSlots[i].texture, 0, sizeof(_saveLoadSlots[i].texture));
 	}
-	if (_resumeMusic) {
+	if (_resumeMusic && _snd._musicKey > 0) {
 		_snd.playMidi(_objectsPtrTable[kObjPtrWorld]->objKey, _snd._musicKey);
+	} else {
+		_snd._mix.stopXmi();
 	}
 }
 

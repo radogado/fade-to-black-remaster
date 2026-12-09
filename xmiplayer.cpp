@@ -331,6 +331,12 @@ struct XmiPlayer_TinySoundFont : XmiPlayer {
 		}
 	}
 
+	void pauseNotes() override {
+		if (_synth) {
+			tsf_note_off_all(_synth);
+		}
+	}
+
 	void handleTick() {
 		if (!_synth || !_loaded) {
 			return;
@@ -369,7 +375,7 @@ struct XmiPlayer_TinySoundFont : XmiPlayer {
 	}
 
 	void readSamples(int16_t *buf, int len) override {
-		if (!_synth || !_loaded || _samplesPerTick <= 0) {
+		if (!_synth || !_loaded || _samplesPerTick <= 0 || _gainDb <= -99.0f) {
 			return;
 		}
 		len /= 2; // stereo sample frames

@@ -1227,6 +1227,7 @@ void Game::initLevel(bool keepInventoryObjects) {
 	}
 	_demoInput = 0;
 
+	_snd._mix.stopXmi();
 	_snd._musicMode = 1;
 	_snd._musicKey = 0;
 

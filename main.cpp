@@ -653,6 +653,12 @@ static void setPointerLock(AppState *app, bool locked) {
 	SDL_SetRelativeMouseMode(locked ? SDL_TRUE : SDL_FALSE);
 }
 
+static void syncAudioPause(AppState *app) {
+	if (gAudioDev == 0 || !app) return;
+	const bool shouldPause = app->paused || app->overlay.isMenuOpen();
+	SDL_PauseAudioDevice(gAudioDev, shouldPause ? 1 : 0);
+}
+
 static void appFrame(void *userdata) {
 	AppState *app = (AppState *)userdata;
 	if (!app || !app->running) {
@@ -707,9 +713,7 @@ static void appFrame(void *userdata) {
 					setPointerLock(app, false);
 					app->rightMouseDrag = false;
 				}
-				if (gAudioDev != 0) {
-					SDL_PauseAudioDevice(gAudioDev, app->paused ? 1 : 0);
-				}
+				syncAudioPause(app);
 				break;
 			}
 			continue;
@@ -984,6 +988,7 @@ static void appFrame(void *userdata) {
 		} else {
 			SDL_ShowCursor(app->stub->hasCursor() ? SDL_ENABLE : SDL_DISABLE);
 		}
+		syncAudioPause(app);
 	}
 
 	const uint64_t nowMs = SDL_GetTicks64();

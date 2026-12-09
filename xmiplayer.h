@@ -15,6 +15,7 @@ struct XmiPlayer {
 
 	virtual void load(const uint8_t *data, int size) = 0;
 	virtual void unload() = 0;
+	virtual void pauseNotes() {}
 	virtual void readSamples(int16_t *buf, int len) = 0;
 };
 

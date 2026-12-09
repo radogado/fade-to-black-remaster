@@ -70,6 +70,7 @@ struct Mixer {
 
 	void playXmi(File *, int size);
 	void stopXmi();
+	void silenceMusicNotes();
 	bool playExternalMusic(const char *trackName);
 	void stopExternalMusic();
 
